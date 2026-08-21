@@ -4,14 +4,20 @@
   "description": "Holy Garden Emis App",
   "main": "index.html",
   "scripts": {
-    "sync": "cap sync"
+    "sync": "cap sync",
+    "test": "node scripts/test_gradesheet_suite.js"
   },
   "dependencies": {
+    "@babel/parser": "^8.0.4",
     "@capacitor/core": "^6.0.0",
     "@capacitor/filesystem": "^6.0.0",
     "@capacitor/share": "^6.0.0",
+    "@supabase/supabase-js": "^2.112.1",
+    "acorn": "^8.18.0",
+    "esprima": "^4.0.1",
     "jsdom": "^29.1.1",
-    "pdf-parse": "^2.4.5"
+    "pdf-parse": "^2.4.5",
+    "sharp": "^0.35.3"
   },
   "devDependencies": {
     "@capacitor/android": "^6.0.0",

@@ -1,11 +1,22 @@
 import v1 from "./supabase.js";
 import { validateSession, openModal, closeModal, toast, logout, escapeHtml, CLASS_OPTIONS, DEFAULT_SUBJECTS, getLocalToday, initNepaliDatePicker, sortClassList, formatDateLabel, sortStudentsList } from "./shared.js";
 window.supabaseClient = v1;
+window.supabase = v1;
 window.currentUser = null;
 let allTeachers = [];
 let allParents = [];
 let allStudents = [];
 window.allStudents = allStudents;
+function generateUUID() {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === "x" ? r : r & 3 | 8).toString(16);
+  });
+}
+window.generateUUID = generateUUID;
 let allClasses = new Set();
 let allAttendance = [];
 let allSubjects = [];
@@ -33,16 +44,18 @@ async function callEdgeFn(v2) {
   }
   return v6;
 }
-document.addEventListener("DOMContentLoaded", async () => {
+async function initAdminApp() {
   try {
     const v7 = await validateSession();
     if (!v7) {
+      hideSplashScreen();
       window.location.href = "login.html";
       return;
     }
     window.currentUser = v7.user;
     const v8 = window.currentUserProfile;
-    if (!v8 || v8.role !== "admin") {
+    if (!v8 || (v8.role || '').toLowerCase().trim() !== "admin") {
+      hideSplashScreen();
       window.location.href = "login.html";
       return;
     }
@@ -60,7 +73,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         allTeachers = JSON.parse(v10);
       } catch (v12) {}
     }
-    
     hideSplashScreen();
     await Promise.all([loadStudents(false), loadSubjects(false), loadTeachers(false)]);
     window.renderAdminDashboard(false);
@@ -90,12 +102,25 @@ document.addEventListener("DOMContentLoaded", async () => {
   } finally {
     hideSplashScreen();
   }
-});
+}
+
+const globalSplashTimeout = setTimeout(() => hideSplashScreen(), 3000);
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initAdminApp);
+} else {
+  initAdminApp();
+}
 function hideSplashScreen() {
+  if (typeof globalSplashTimeout !== "undefined") clearTimeout(globalSplashTimeout);
   const v14 = document.getElementById("splash-screen");
   if (v14) {
     v14.classList.add("hidden");
-    setTimeout(() => v14.remove(), 500);
+    v14.style.opacity = "0";
+    v14.style.pointerEvents = "none";
+    setTimeout(() => {
+      try { v14.remove(); } catch(e) {}
+    }, 300);
   }
 }
 function initializeUI() {
@@ -108,6 +133,7 @@ function initializeUI() {
 function setupEventListeners() {
   document.querySelectorAll(".tab").forEach(v16 => {
     v16.addEventListener("click", v17 => {
+      if (!v16.dataset.tab) return;
       v17.preventDefault();
       window.switchTab(v16.dataset.tab);
     });
@@ -128,6 +154,8 @@ function setupEventListeners() {
         "admin-notices": "notices",
         "admin-messages": "messages",
         "admin-leave": "leave",
+        "admin-lessonplans": "lessonplans",
+        "admin-complaints": "complaints",
         "admin-more": "more"
       };
       if (v21[v20]) {
@@ -201,45 +229,120 @@ window.switchTab = function (v29, v30 = true) {
       notices: "admin-more",
       messages: "admin-more",
       leave: "admin-more",
-      more: "admin-more"
+      lessonplans: "admin-more",
+      complaints: "admin-more",
+      practicalmarks: "admin-more",
+      cas: "admin-more",
+      portfolios: "admin-more",
+      more: "admin-more",
+      eduscore: "admin-more"
     };
     v34.classList.toggle("active", v34.dataset.view === v35[v29]);
   });
+  const viewTitles = {
+    dashboard: "Admin Dashboard",
+    students: "Students Management",
+    attendance: "Daily Attendance",
+    marks: "Academic Marks Ledger",
+    practicalmarks: "Practical Marks",
+    cas: "Continuous Assessment (CAS)",
+    portfolios: "Student Portfolios",
+    lessonplans: "Teacher Lesson Plans",
+    leave: "Leave Applications",
+    activity: "Teacher Activity & Student Trace",
+    teachers: "Teacher Directory",
+    parents: "Parent Management",
+    notices: "Login Screen Notice Board",
+    messages: "Broadcast Targeted Messages",
+    reports: "Bulk Reports & Exports",
+    complaints: "Parent Complaints & Feedback",
+    more: "Administrative Hub",
+    eduscore: "EduScore Sync Portal"
+  };
+  const titleEl = document.getElementById("view-title");
+  if (titleEl && viewTitles[v29]) {
+    titleEl.textContent = viewTitles[v29];
+  }
+  document.body.classList.toggle("fullscreen-active", v29 === "eduscore");
   document.querySelectorAll(".tab-content").forEach(v36 => {
     v36.classList.remove("active");
   });
-  document.getElementById("tab-" + v29).classList.add("active");
-  if (v29 === "dashboard") {
-    window.renderAdminDashboard();
-  } else if (v29 === "students") {
-    loadStudents();
-  } else if (v29 === "attendance") {
-    window.loadAttendanceData(false);
-  } else if (v29 === "marks") {
-    window.loadMarksData(true);
-  } else if (v29 === "activity") {
-    window.loadActivityLog(false);
-  } else if (v29 === "parents") {
-    window.renderParents();
-  } else if (v29 === "teachers") {
-    window.renderTeachers();
-  } else if (v29 === "notices") {
-    window.loadAdminNotices();
-  } else if (v29 === "messages") {
-    window.loadSentMessages();
-    window.initMessageTab();
-  } else if (v29 === "leave") {
-    if (window.loadLeaveApplications) {
-      window.loadLeaveApplications();
+  const targetTabEl = document.getElementById("tab-" + v29);
+  if (targetTabEl) {
+    targetTabEl.classList.add("active");
+  } else {
+    console.warn("Tab container not found: #tab-" + v29);
+  }
+
+  // Dismiss any lingering modal overlay when switching tabs
+  const modalOverlay = document.getElementById("modal-overlay");
+  if (modalOverlay && modalOverlay.classList.contains("open")) {
+    modalOverlay.classList.remove("open");
+  }
+
+  // Scroll content to top
+  const mainContent = document.getElementById("main-content");
+  if (mainContent) {
+    mainContent.scrollTop = 0;
+  }
+
+  try {
+    if (v29 === "dashboard") {
+      window.renderAdminDashboard();
+    } else if (v29 === "students") {
+      loadStudents();
+    } else if (v29 === "attendance") {
+      window.loadAttendanceData(false);
+    } else if (v29 === "marks") {
+      window.loadMarksData(true);
+    } else if (v29 === "practicalmarks") {
+      if (window.loadAdminPracticalMarksData) {
+        window.loadAdminPracticalMarksData();
+      }
+    } else if (v29 === "complaints") {
+      if (window.loadAdminComplaints) {
+        window.loadAdminComplaints();
+      }
+    } else if (v29 === "activity") {
+      window.loadActivityLog(false);
+    } else if (v29 === "parents") {
+      loadParents();
+      window.renderParents();
+    } else if (v29 === "teachers") {
+      loadTeachers();
+      window.renderTeachers();
+    } else if (v29 === "notices") {
+      window.loadAdminNotices();
+    } else if (v29 === "messages") {
+      window.loadSentMessages();
+      window.initMessageTab();
+    } else if (v29 === "leave") {
+      if (window.loadLeaveApplications) {
+        window.loadLeaveApplications();
+      }
+    } else if (v29 === "reports") {
+      if (window.initNepaliReportsDropdowns) {
+        window.initNepaliReportsDropdowns();
+      }
+    } else if (v29 === "more") {
+      if (window.updateNotificationBadges) {
+        window.updateNotificationBadges();
+      }
+    } else if (v29 === "lessonplans") {
+      if (window.initAdminLessonPlans) {
+        window.initAdminLessonPlans();
+      }
+    } else if (v29 === "cas") {
+      if (window.initCASData) {
+        window.initCASData();
+      }
+    } else if (v29 === "portfolios") {
+      if (window.initPortfoliosView) {
+        window.initPortfoliosView();
+      }
     }
-  } else if (v29 === "reports") {
-    if (window.initNepaliReportsDropdowns) {
-      window.initNepaliReportsDropdowns();
-    }
-  } else if (v29 === "more") {
-    if (window.updateNotificationBadges) {
-      window.updateNotificationBadges();
-    }
+  } catch (tabErr) {
+    console.error("Error activating tab " + v29 + ":", tabErr);
   }
   lucide.createIcons();
   if (window.initNepaliDatePicker) {
@@ -579,7 +682,7 @@ window.exportStudents = async function () {
     const v121 = XLSX.utils.json_to_sheet(v120);
     const v122 = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(v122, v121, "Students");
-    const v123 = new Date().toISOString().split("T")[0];
+    const v123 = getLocalToday();
     const v124 = "Holy_Garden_Students_" + v123 + ".xlsx";
     await window.saveExcel(v122, v124);
     toast("Exported: " + v124);
@@ -597,9 +700,13 @@ window.handleStudentImport = async function (v127) {
     toast("Reading Excel file...", 3000);
     const v129 = await v128.arrayBuffer();
     const v130 = XLSX.read(v129);
-    const v131 = "all class";
-    if (!v130.SheetNames.includes(v131)) {
-      throw new Error("Sheet \"" + v131 + "\" not found in Excel file.");
+    const v131 = v130.SheetNames.find(s =>
+      s.toLowerCase().trim() === "all class" ||
+      s.toLowerCase().trim() === "students" ||
+      s.toLowerCase().trim() === "all students"
+    ) || v130.SheetNames[0];
+    if (!v131) {
+      throw new Error("No readable sheet found in Excel file.");
     }
     const v132 = v130.Sheets[v131];
     const v133 = XLSX.utils.sheet_to_json(v132);
@@ -617,7 +724,7 @@ window.handleStudentImport = async function (v127) {
       return v142 || v141;
     };
     const v135 = v133.map(v144 => ({
-      id: crypto.randomUUID(),
+      id: generateUUID(),
       name: String(v144.Name || "").trim(),
       roll: String(v144["Roll No"] || "").trim(),
       dob: String(v144.DOB || "").trim(),
@@ -725,7 +832,7 @@ window.openAddStudentForm = function () {
       toast("Roll must be a number");
       return;
     }
-    const v167 = crypto.randomUUID();
+    const v167 = generateUUID();
     const v168 = {
       id: v167,
       name: v165.get("name"),
@@ -844,16 +951,19 @@ window.deleteStudent = async function (v184) {
   }
 };
 window.updateClassFilters = function () {
-  const v187 = new Set();
-  allStudents.forEach(v192 => {
-    if (v192.class) {
-      v187.add(v192.class.trim().toLowerCase());
-    }
-  });
-  const v188 = CLASS_OPTIONS.filter(v193 => v187.size === 0 || v187.has(v193.toLowerCase()));
-  const v189 = v188.length > 0 ? v188 : CLASS_OPTIONS;
-  const v190 = v189.map(v194 => "<option value=\"" + escapeHtml(v194) + "\">" + escapeHtml(v194) + "</option>").join("");
-  const v191 = ["student-class-filter", "att-class-filter", "marks-class", "report-att-class", "report-nepali-att-class", "report-hw-class", "parent-class-filter"];
+  const v189 = CLASS_OPTIONS;
+  const v190 = v189.map(v194 => `<option value="${escapeHtml(v194)}">${escapeHtml(v194)}</option>`).join("");
+  const v191 = [
+    "student-class-filter",
+    "att-class-filter",
+    "marks-class",
+    "report-att-class",
+    "report-nepali-att-class",
+    "report-hw-class",
+    "parent-class-filter",
+    "practicalmarks-class",
+    "admin-lp-class-filter"
+  ];
   v191.forEach(v195 => {
     const v196 = document.getElementById(v195);
     if (v196) {
@@ -861,6 +971,8 @@ window.updateClassFilters = function () {
       v196.innerHTML = "<option value=\"\">All Classes</option>" + v190;
       if (v197 && v189.includes(v197)) {
         v196.value = v197;
+      } else if (v195 === "marks-class" || v195 === "practicalmarks-class") {
+        v196.value = "Nursery";
       }
     }
   });
@@ -944,15 +1056,23 @@ window.loadMarksData = async function (isInitialLoad = false) {
   }
   const v222 = classSelect?.value;
   const v223 = termSelect?.value;
+  const v232 = v223 && String(v223).toLowerCase().includes("mid");
   const v224 = document.getElementById("marks-table-wrap");
   if (!v224) {
     return;
   }
   try {
     const v226 = await window.fetchAllPaginated((s, e) => {
-      let q = v1.from("marks").select("term, subject, value, students(id, name, roll, class)").range(s, e);
-      if (v223) q = q.eq("term", v223);
-      return q;
+      let q = v1.from("marks").select("term, subject, value, theory_marks, practical_marks, students(id, name, roll, class)");
+      if (v223) {
+        const aliases = window.getTermAliases ? window.getTermAliases(v223) : [v223];
+        if (aliases.length === 1) {
+          q = q.eq("term", aliases[0]);
+        } else {
+          q = q.in("term", aliases);
+        }
+      }
+      return q.range(s, e);
     });
 
     if (!window.subjectsDb) {
@@ -964,16 +1084,20 @@ window.loadMarksData = async function (isInitialLoad = false) {
 
     let practicalData = [];
     try {
-      let pq = v1.from("student_practical_marks").select("student_id, subject_id, total_practical_score, term_id");
-      if (v223) {
-        let pTerm = v223;
-        if (v223 === "First Mid Term") pTerm = "First Term";
-        else if (v223 === "Second Mid Term") pTerm = "Second Term";
-        else if (v223 === "Third Mid Term") pTerm = "Third Term";
-        pq = pq.in("term_id", [v223, pTerm]);
+      const isMidTerm = v223 && v223.toLowerCase().includes("mid term");
+      if (!isMidTerm) {
+        let pq = v1.from("student_practical_marks").select("student_id, subject_id, total_practical_score, term_id");
+        if (v223) {
+          const aliases = window.getTermAliases ? window.getTermAliases(v223) : [v223];
+          if (aliases.length === 1) {
+            pq = pq.eq("term_id", aliases[0]);
+          } else {
+            pq = pq.in("term_id", aliases);
+          }
+        }
+        const { data: pData } = await pq;
+        if (pData) practicalData = pData;
       }
-      const { data: pData } = await pq;
-      if (pData) practicalData = pData;
     } catch (err) {
       console.warn("Failed to fetch practical marks", err);
     }
@@ -990,118 +1114,36 @@ window.loadMarksData = async function (isInitialLoad = false) {
     }
     const v229 = {};
     v228.forEach(v234 => {
-      const v235 = v234.students?.name;
-      if (!v229[v235]) {
-        v229[v235] = {
-          ...v234.students,
+      const studentId = v234.students?.id || v234.student_id;
+      if (!studentId) return;
+      const studentKey = String(studentId);
+      if (!v229[studentKey]) {
+        v229[studentKey] = {
+          ...(v234.students || { id: studentId, name: "Student " + studentId, roll: "-", class: v222 || "" }),
           subjects: {}
         };
       }
       const normSub = window.normalizeSubjectName ? window.normalizeSubjectName(v234.subject) : v234.subject;
-      v229[v235].subjects[normSub] = v234.value;
+      const cloudSub = window.getCloudSubjectName ? window.getCloudSubjectName(v234.subject) : v234.subject;
+      const existing = v229[studentKey].subjects[normSub];
+      const newScore = parseFloat(v234.theory_marks !== undefined && v234.theory_marks !== null ? v234.theory_marks : (v234.value || 0));
+      const existingScore = existing ? parseFloat(existing.theory_marks !== undefined && existing.theory_marks !== null ? existing.theory_marks : (existing.value || 0)) : -1;
+      
+      if (!existing || newScore >= existingScore) {
+        v229[studentKey].subjects[normSub] = v234;
+        v229[studentKey].subjects[v234.subject] = v234;
+        if (cloudSub) v229[studentKey].subjects[cloudSub] = v234;
+        v229[studentKey].subjects[String(normSub).toLowerCase().trim()] = v234;
+        v229[studentKey].subjects[String(v234.subject).toLowerCase().trim()] = v234;
+      }
     });
-    const v230 = [...new Set(v228.map(v236 => window.normalizeSubjectName ? window.normalizeSubjectName(v236.subject) : v236.subject))].filter(s => !s.startsWith('FINAL_GPA_')).sort();
-    let v231 = "<div style=\"overflow-x:auto\"><table class=\"marks-table\"><thead><tr><th>Name</th><th>Roll</th><th>Class</th>";
-    v230.forEach(v237 => v231 += "<th>" + escapeHtml(v237) + "</th>");
-    v231 += "<th>Total</th><th>Average</th><th>GPA</th><th>Grade</th></tr></thead><tbody>";
-      const v232 = v223 && (
-        v223.toLowerCase().includes("mid")
-      );
-    function getFallbackSubjectConfig(subjectName, cls) {
-        const sub = (subjectName || "").toLowerCase().trim();
-        const clsLower = (cls || "").toLowerCase();
-        
-        const isNurseryUKG = clsLower.includes("nursery") || clsLower.includes("lkg") || clsLower.includes("ukg") || clsLower.includes("pg");
-        const isClass1to3 = clsLower.includes("grade 1") || clsLower.includes("grade 2") || clsLower.includes("grade 3") || clsLower.includes("class 1") || clsLower.includes("class 2") || clsLower.includes("class 3");
-        const isClass4to8 = clsLower.includes("grade 4") || clsLower.includes("grade 5") || clsLower.includes("grade 6") || clsLower.includes("grade 7") || clsLower.includes("grade 8") || clsLower.includes("class 4") || clsLower.includes("class 5") || clsLower.includes("class 6") || clsLower.includes("class 7") || clsLower.includes("class 8");
-        const isClass1to8 = isClass1to3 || isClass4to8;
+    const getSubjectTheoryCredit = (sub, cls, markEntry) => window.getSubjectTheoryCredit ? window.getSubjectTheoryCredit(sub, cls, markEntry) : 3;
+    const getSubjectPracticalCredit = (sub, cls, markEntry) => window.getSubjectPracticalCredit ? window.getSubjectPracticalCredit(sub, cls, markEntry) : 0;
+    const getSubjectFullMarks = (sub, cls, markEntry) => window.getSubjectFullMarks ? window.getSubjectFullMarks(sub, cls, markEntry) : { thFull: 75, prFull: 25 };
+    const getMidTermSubjectFullMarks = (sub, cls, markEntry) => window.getMidTermSubjectFullMarks ? window.getMidTermSubjectFullMarks(sub, cls, markEntry) : { thFull: 50, prFull: 0 };
+    const hasSubjectPractical = (sub, cls, term) => window.hasSubjectPractical ? window.hasSubjectPractical(sub, cls, term) : false;
+    const getGradeFromPercentage = (p) => window.getGradeFromPercentage ? window.getGradeFromPercentage(p) : { grade: 'NG', point: 0.0, remark: 'Not Graded' };
 
-        let thFull = 75, prFull = 25, credit = 4;
-
-        if (isNurseryUKG) {
-            thFull = 100; prFull = 0; 
-            if (sub.includes("oral") || sub.includes("rhyme") || sub.includes("draw") || sub.includes("hygiene") || sub === "dra") {
-                thFull = 50; prFull = 0; credit = 2;
-            }
-        } else if (isClass1to3) {
-            thFull = 100; prFull = 0; 
-            if (sub.includes("local") || sub === "lc" || sub === "loc") {
-                thFull = 50; prFull = 0; credit = 3;
-            } else if (sub.includes("computer") || sub === "com" || sub.includes("gk") || sub.includes("g.k") || sub.includes("general knowledge") || sub.includes("moral") || sub === "mor") {
-                thFull = 50; prFull = 0; credit = 2;
-            } else if (sub.includes("oral") || sub.includes("draw") || sub.includes("rhyme") || sub.includes("hygiene") || sub === "dra") {
-                thFull = 50; prFull = 0; credit = 2;
-            }
-        } else {
-            if (isClass4to8 && (sub.includes("computer") || sub === "com" || sub.includes("gk") || sub.includes("g.k") || sub.includes("general knowledge") || sub.includes("moral") || sub === "mor")) {
-                thFull = 50; prFull = 0; credit = 2;
-            } else if (sub.includes("oral") || sub.includes("moral") || sub.includes("gk") || sub.includes("g.k") || sub.includes("general knowledge") || sub.includes("drawing") || sub.includes("rhyme") || sub.includes("hygiene") || sub === "mor" || sub === "dra") {
-                thFull = 50; prFull = 0; credit = 2;
-            } else if (sub === "math" || sub === "mathematics" || sub === "mat" || sub.includes("o.math") || sub.includes("opt. math") || sub.includes("optional math") || sub.includes("opt math") || sub.includes("account")) {
-                thFull = 100; prFull = 0; credit = 4;
-            } else if (sub.includes("grammar")) {
-                thFull = 50; prFull = 50; credit = 2;
-            } else if (sub.includes("health") || sub.includes("physical") || sub.includes("creative") || sub.includes("hpe") || sub === "hea") {
-                thFull = 75; prFull = 25; credit = 3;
-            } else {
-                thFull = 75; prFull = 25; credit = 4;
-            }
-        }
-        const total = thFull + prFull;
-        return { thFull, prFull, creditHour: credit, thCreditHour: total > 0 ? (thFull/total)*credit : credit, prCreditHour: total > 0 ? (prFull/total)*credit : 0 };
-    }
-
-    function getSubjectTheoryCredit(sub, className) {
-        if (!sub) return 3;
-        if (sub.thCreditHour !== undefined && sub.thCreditHour !== null && !isNaN(parseFloat(sub.thCreditHour))) {
-            return parseFloat(sub.thCreditHour);
-        }
-        if (sub.creditHour) {
-            return Math.round(sub.creditHour * 0.75 * 2) / 2;
-        }
-        return getFallbackSubjectConfig(sub.name, className).thCreditHour;
-    }
-    
-    function getSubjectPracticalCredit(sub, className) {
-        if (!sub) return 0;
-        if (sub.prCreditHour !== undefined && sub.prCreditHour !== null && !isNaN(parseFloat(sub.prCreditHour))) {
-            return parseFloat(sub.prCreditHour);
-        }
-        if (sub.creditHour) {
-            const thCh = getSubjectTheoryCredit(sub, className);
-            return Math.max(0, sub.creditHour - thCh);
-        }
-        return getFallbackSubjectConfig(sub.name, className).prCreditHour;
-    }
-
-    function getSubjectFullMarks(sub, className) {
-        let th = parseFloat(sub.thFull);
-        let pr = parseFloat(sub.prFull);
-        if (isNaN(th) || isNaN(pr)) {
-            const fallback = getFallbackSubjectConfig(sub.name, className);
-            th = isNaN(th) ? fallback.thFull : th;
-            pr = isNaN(pr) ? fallback.prFull : pr;
-        }
-        return { thFull: th, prFull: pr };
-    }
-    
-    function getMidTermSubjectFullMarks(subject, cls) {
-        const fm = getSubjectFullMarks(subject, cls);
-        const totalFM = fm.thFull + fm.prFull;
-        const midFM = Math.round(totalFM * 0.5 * 2) / 2;
-        return { thFull: midFM, prFull: 0 };
-    }
-    
-    function getGradeFromPercentage(percentage) {
-        if(percentage >= 90) return { grade: 'A+', point: 4.0 };
-        if(percentage >= 80) return { grade: 'A', point: 3.6 };
-        if(percentage >= 70) return { grade: 'B+', point: 3.2 };
-        if(percentage >= 60) return { grade: 'B', point: 2.8 };
-        if(percentage >= 50) return { grade: 'C+', point: 2.4 };
-        if(percentage >= 40) return { grade: 'C', point: 2.0 };
-        if(percentage >= 35) return { grade: 'D', point: 1.6 };
-        return { grade: 'NG', point: 0.0 };
-    }
 
     let studentsArray = Object.values(v229);
     studentsArray.sort((a, b) => {
@@ -1109,6 +1151,41 @@ window.loadMarksData = async function (isInitialLoad = false) {
         const rollB = parseInt(b.roll) || 999999;
         return rollA - rollB;
     });
+
+    let v230 = [...new Set(v228.map(v236 => window.normalizeSubjectName ? window.normalizeSubjectName(v236.subject) : v236.subject))].filter(s => !s.startsWith('FINAL_GPA_'));
+    if (window.sortSubjectsByStandardOrder) {
+      v230 = window.sortSubjectsByStandardOrder(v230);
+    } else {
+      v230.sort();
+    }
+    
+    const targetClass = v222 || (studentsArray[0]?.class) || "";
+    const anyHasPr = !v232 && v230.some(s => hasSubjectPractical(s, targetClass, v223));
+
+    let v231 = "<div style=\"overflow-x:auto\"><table class=\"marks-table\"><thead><tr><th " + (anyHasPr ? "rowspan='2'" : "") + ">Name</th><th " + (anyHasPr ? "rowspan='2'" : "") + ">Roll</th><th " + (anyHasPr ? "rowspan='2'" : "") + ">Class</th>";
+    
+    if (anyHasPr) {
+        v230.forEach(v237 => {
+            const hasPr = hasSubjectPractical(v237, targetClass, v223);
+            if (hasPr) {
+                v231 += "<th colspan='2' style='text-align:center; border-bottom:1px solid rgba(0,0,0,0.1);'>" + escapeHtml(v237) + "</th>";
+            } else {
+                v231 += "<th rowspan='2' style='text-align:center; vertical-align:middle;'>" + escapeHtml(v237) + "</th>";
+            }
+        });
+        v231 += "<th rowspan='2'>Total</th><th rowspan='2'>Average</th><th rowspan='2'>GPA</th><th rowspan='2'>Grade</th></tr><tr>";
+        v230.forEach(v237 => {
+            const hasPr = hasSubjectPractical(v237, targetClass, v223);
+            if (hasPr) {
+                v231 += "<th style='font-size:0.8rem;color:var(--text-muted);font-weight:600;padding:4px 8px;text-align:center'>TH</th><th style='font-size:0.8rem;color:var(--text-muted);font-weight:600;padding:4px 8px;text-align:center'>PR</th>";
+            }
+        });
+        v231 += "</tr>";
+    } else {
+        v230.forEach(v237 => v231 += "<th style='text-align:center;'>" + escapeHtml(v237) + "</th>");
+        v231 += "<th>Total</th><th>Average</th><th>GPA</th><th>Grade</th></tr>";
+    }
+    v231 += "</thead><tbody>";
 
     studentsArray.forEach(v238 => {
       let totalWeightedGpa = 0;
@@ -1125,38 +1202,61 @@ window.loadMarksData = async function (isInitialLoad = false) {
         let termPr = 0;
         
         let v113Raw = v238.subjects[v245];
-        if (v113Raw === '' || v113Raw === null || v113Raw === undefined || isNaN(parseInt(v113Raw))) {
-            termTh = 0;
-        } else {
-            termTh = parseFloat(v113Raw);
+        if (!v113Raw) {
+          const normTgt = (window.normalizeSubjectName ? window.normalizeSubjectName(v245) : v245).toLowerCase().trim();
+          const subKey = Object.keys(v238.subjects).find(k => {
+            if (window.isCDCSubjectMatch && window.isCDCSubjectMatch(k, v245)) return true;
+            const normK = (window.normalizeSubjectName ? window.normalizeSubjectName(k) : k).toLowerCase().trim();
+            return normK === normTgt || normK.includes(normTgt) || normTgt.includes(normK);
+          });
+          if (subKey) v113Raw = v238.subjects[subKey];
+        }
+        let hasMark = v113Raw !== null && v113Raw !== undefined;
+        
+        if (hasMark) {
+            if (v113Raw.theory_marks !== null && v113Raw.theory_marks !== undefined) {
+                termTh = parseFloat(v113Raw.theory_marks) || 0;
+            } else {
+                termTh = parseFloat(v113Raw.value) || 0;
+            }
+            if (v113Raw.practical_marks !== null && v113Raw.practical_marks !== undefined) {
+                termPr = parseFloat(v113Raw.practical_marks) || 0;
+            }
         }
         
+        const isMidTerm = v232;
+        const fm = isMidTerm ? getMidTermSubjectFullMarks(subjectObj, v238.class, v113Raw) : getSubjectFullMarks(subjectObj, v238.class, v113Raw);
+        const thFull = fm.thFull;
+        const prFull = isMidTerm ? 0 : fm.prFull;
+        
         let v114 = 0;
-        if (!v232) {
+        if (!v232 && prFull > 0) {
+          const normTarget = (window.normalizeSubjectName ? window.normalizeSubjectName(v245) : v245).toLowerCase().trim();
           const pMarkObj = practicalData.find(p => {
             if (String(p.student_id) !== String(v238.id)) return false;
-            const pSubName = window.subjectsDb?.find(sub => sub.id === p.subject_id)?.name || p.subject_id;
+            if (subjectObj.id && String(p.subject_id) === String(subjectObj.id)) return true;
+            const pSubName = window.subjectsDb?.find(sub => String(sub.id) === String(p.subject_id))?.name || p.subject_id;
             const normPSub = (window.normalizeSubjectName ? window.normalizeSubjectName(pSubName) : pSubName).toLowerCase().trim();
-            return normPSub === s;
+            return normPSub === s || normPSub === normTarget;
           });
           if (pMarkObj) {
             v114 = parseFloat(pMarkObj.total_practical_score) || 0;
           }
         }
-        termPr = v114;
+        // Override marks.practical_marks=0 if student_practical_marks has a real value
+        if (v114 > 0 && (!hasMark || v113Raw.practical_marks === null || v113Raw.practical_marks === undefined || parseFloat(v113Raw.practical_marks) === 0)) {
+            termPr = v114;
+        }
 
-        if (v113Raw !== '' && v113Raw !== null && v113Raw !== undefined && !isNaN(parseInt(v113Raw))) {
-            const fm = v232 ? getMidTermSubjectFullMarks(subjectObj, v238.class) : getSubjectFullMarks(subjectObj, v238.class);
-            const thFull = fm.thFull;
-            const prFull = fm.prFull;
-            
-            let thCh = getSubjectTheoryCredit(subjectObj, v238.class);
-            let prCh = getSubjectPracticalCredit(subjectObj, v238.class);
-            if (v232 && prFull === 0) {
+            let thCh = getSubjectTheoryCredit(subjectObj, v238.class, v113Raw);
+            let prCh = getSubjectPracticalCredit(subjectObj, v238.class, v113Raw);
+            if (isMidTerm || prFull === 0) {
                 thCh = thCh + prCh;
                 prCh = 0;
+                termPr = 0;
             }
             
+
             totalMarks += (termTh + termPr);
             totalMaxMarks += (thFull + prFull);
             
@@ -1171,11 +1271,24 @@ window.loadMarksData = async function (isInitialLoad = false) {
             
             if(!thPass) { thGradeData = { grade: 'NG', point: 0.0 }; }
             if(!prPass) { prGradeData = { grade: 'NG', point: 0.0 }; }
-            if(!thPass || !prPass) { ngCount++; }
+            if(!thPass || (prFull > 0 && !prPass)) { ngCount++; }
             
-            if(thFull > 0) { totalWeightedGpa += (thGradeData.point * thCh); totalCreditHours += thCh; }
-            if(prFull > 0) { totalWeightedGpa += (prGradeData.point * prCh); totalCreditHours += prCh; }
-        }
+            const totalFull = thFull + prFull;
+            const totalScore = termTh + termPr;
+            const totalPercentage = totalFull > 0 ? (totalScore / totalFull) * 100 : 0;
+            
+            let finalGradeData;
+            if (!thPass || (prFull > 0 && !prPass)) {
+                finalGradeData = { grade: 'NG', point: 0.0, remark: 'Not Graded' };
+            } else {
+                finalGradeData = getGradeFromPercentage(totalPercentage);
+            }
+            
+            const totalCh = thCh + prCh;
+            if (totalCh > 0) {
+                totalWeightedGpa += (finalGradeData.point * totalCh);
+                totalCreditHours += totalCh;
+            }
       });
       
       const v241 = totalMaxMarks > 0 ? Math.round((totalMarks / totalMaxMarks) * 100) : 0;
@@ -1183,40 +1296,71 @@ window.loadMarksData = async function (isInitialLoad = false) {
       const v243 = v241 >= 90 ? "#10b981" : v241 >= 75 ? "#059669" : v241 >= 60 ? "#2563eb" : v241 >= 40 ? "#d97706" : "#dc2626";
       
       const isNG = ngCount > 3;
-      let finalGpa = "—";
-      let finalGpaKey = Object.keys(v238.subjects).find(k => k.startsWith('FINAL_GPA_'));
-      if (finalGpaKey !== undefined) {
-        let pushedGpaVal = parseInt(finalGpaKey.split('_')[2]);
-        if (!isNaN(pushedGpaVal)) {
-            finalGpa = (pushedGpaVal / 100).toFixed(2);
-            if (pushedGpaVal === 0 && isNG) finalGpa = 'NG';
-        }
-      }
+      let calculatedGpa = isNG ? "NG" : (totalCreditHours > 0 ? (totalWeightedGpa / totalCreditHours).toFixed(2) : "—");
+      let finalGpa = calculatedGpa;
 
 
       v231 += "<tr><td>" + escapeHtml(v238.name) + "</td><td>" + v238.roll + "</td><td>" + escapeHtml(v238.class) + "</td>";
       v230.forEach(v246 => {
-        let v113 = parseInt(v238.subjects[v246]);
-        if (!isNaN(v113)) {
-          let v114 = 0;
-          if (!v232) {
-            const pMarkObj = practicalData.find(p => {
-              if (String(p.student_id) !== String(v238.id)) return false;
-              const pSubName = window.subjectsDb?.find(sub => sub.id === p.subject_id)?.name || p.subject_id;
-              const normPSub = (window.normalizeSubjectName ? window.normalizeSubjectName(pSubName) : pSubName).toLowerCase().trim();
-              return normPSub === v246.toLowerCase().trim();
-            });
-            if (pMarkObj) {
-              v114 = parseFloat(pMarkObj.total_practical_score) || 0;
-            }
-          }
-          if (v114 > 0) {
-            v231 += "<td style=\"text-align:center\">" + (v113 + v114) + "<div style=\"font-size:0.6rem;color:var(--text-muted);margin-top:2px;\">TH:" + v113 + "+PR:" + v114 + "</div></td>";
+        let v113RawObj = v238.subjects[v246];
+        if (!v113RawObj) {
+          const normTgt = (window.normalizeSubjectName ? window.normalizeSubjectName(v246) : v246).toLowerCase().trim();
+          const subKey = Object.keys(v238.subjects).find(k => {
+            if (window.isCDCSubjectMatch && window.isCDCSubjectMatch(k, v246)) return true;
+            const normK = (window.normalizeSubjectName ? window.normalizeSubjectName(k) : k).toLowerCase().trim();
+            return normK === normTgt || normK.includes(normTgt) || normTgt.includes(normK);
+          });
+          if (subKey) v113RawObj = v238.subjects[subKey];
+        }
+
+        const subHasPr = hasSubjectPractical(v246, v238.class || targetClass, v223);
+
+        if (v113RawObj !== null && v113RawObj !== undefined) {
+          let tTh = 0;
+          let tPr = 0;
+          if (v113RawObj.theory_marks !== null && v113RawObj.theory_marks !== undefined) {
+              tTh = parseFloat(v113RawObj.theory_marks) || 0;
           } else {
-            v231 += "<td style=\"text-align:center\">" + v113 + "</td>";
+              tTh = parseFloat(v113RawObj.value) || 0;
+          }
+          
+          if (subHasPr) {
+              const normTgtCell = (window.normalizeSubjectName ? window.normalizeSubjectName(v246) : v246).toLowerCase().trim();
+              const subjectObj = window.subjectsDb?.find(sub => (window.normalizeSubjectName ? window.normalizeSubjectName(sub.name) : sub.name).toLowerCase().trim() === normTgtCell) || { name: v246 };
+              
+              const pMarkObj = practicalData.find(p => {
+                if (String(p.student_id) !== String(v238.id)) return false;
+                if (subjectObj.id && String(p.subject_id) === String(subjectObj.id)) return true;
+                const pSubName = window.subjectsDb?.find(sub => String(sub.id) === String(p.subject_id))?.name || p.subject_id;
+                const normPSub = (window.normalizeSubjectName ? window.normalizeSubjectName(pSubName) : pSubName).toLowerCase().trim();
+                return normPSub === v246.toLowerCase().trim() || normPSub === normTgtCell;
+              });
+
+              if (pMarkObj && parseFloat(pMarkObj.total_practical_score) > 0) {
+                tPr = parseFloat(pMarkObj.total_practical_score) || 0;
+              } else if (v113RawObj.practical_marks !== null && v113RawObj.practical_marks !== undefined) {
+                tPr = parseFloat(v113RawObj.practical_marks) || 0;
+              }
+              v231 += "<td style=\"text-align:center\">" + tTh + "</td><td style=\"text-align:center\">" + tPr + "</td>";
+          } else {
+              v231 += "<td style=\"text-align:center\">" + tTh + "</td>";
           }
         } else {
-          v231 += "<td style=\"text-align:center\">—</td>";
+          if (subHasPr) {
+              const normTgtCell = (window.normalizeSubjectName ? window.normalizeSubjectName(v246) : v246).toLowerCase().trim();
+              const subjectObj = window.subjectsDb?.find(sub => (window.normalizeSubjectName ? window.normalizeSubjectName(sub.name) : sub.name).toLowerCase().trim() === normTgtCell) || { name: v246 };
+              const pMarkObj = practicalData.find(p => {
+                if (String(p.student_id) !== String(v238.id)) return false;
+                if (subjectObj.id && String(p.subject_id) === String(subjectObj.id)) return true;
+                const pSubName = window.subjectsDb?.find(sub => String(sub.id) === String(p.subject_id))?.name || p.subject_id;
+                const normPSub = (window.normalizeSubjectName ? window.normalizeSubjectName(pSubName) : pSubName).toLowerCase().trim();
+                return normPSub === v246.toLowerCase().trim() || normPSub === normTgtCell;
+              });
+              const prDisplay = pMarkObj && parseFloat(pMarkObj.total_practical_score) > 0 ? parseFloat(pMarkObj.total_practical_score) : "-";
+              v231 += "<td style=\"text-align:center;color:var(--text-muted);opacity:0.5\">-</td><td style=\"text-align:center\">" + prDisplay + "</td>";
+          } else {
+              v231 += "<td style=\"text-align:center;color:var(--text-muted);opacity:0.5\">-</td>";
+          }
         }
       });
       v231 += "<td style=\"text-align:center;font-weight:700\">" + totalMarks + "</td>";
@@ -1228,8 +1372,9 @@ window.loadMarksData = async function (isInitialLoad = false) {
     v224.innerHTML = v231;
     lucide.createIcons();
   } catch (v247) {
-    console.error(v247);
-    v224.innerHTML = "<p>Error loading marks.</p>";
+    console.error("loadMarksData error:", v247);
+    v224.innerHTML = "<div class='empty-state' style='color:#ef4444;'><i data-lucide='alert-circle' style='width:36px;height:36px;'></i><p style='margin-top:0.5rem;font-weight:600;'>Error loading marks</p><p style='font-size:0.8rem;opacity:0.8;'>" + escapeHtml(v247.message || String(v247)) + "</p></div>";
+    lucide.createIcons();
   }
 };
 const _normClass = v248 => {
@@ -1450,6 +1595,9 @@ window.adminImportMarks = async function (v252) {
           if (v295.pr === undefined && exist && exist.practical_marks !== undefined && exist.practical_marks !== null) {
               finalPr = exist.practical_marks;
           }
+          if (v254 && String(v254).toLowerCase().includes("mid")) {
+              finalPr = 0;
+          }
           
           const v300 = Math.max(0, Math.round(v298 + finalPr));
 
@@ -1529,7 +1677,12 @@ window.exportMarksExcel = async function () {
     });
     const v313 = XLSX.utils.book_new();
     for (const [v321, v322] of Object.entries(v312)) {
-      const v323 = [...new Set(v311.filter(v325 => v325.students?.class === v321).map(v326 => window.normalizeSubjectName ? window.normalizeSubjectName(v326.subject) : v326.subject))].sort();
+      let v323 = [...new Set(v311.filter(v325 => v325.students?.class === v321).map(v326 => window.normalizeSubjectName ? window.normalizeSubjectName(v326.subject) : v326.subject))];
+      if (window.sortSubjectsByStandardOrder) {
+        v323 = window.sortSubjectsByStandardOrder(v323);
+      } else {
+        v323.sort();
+      }
       const v324 = Object.values(v322).map(v327 => {
         const v328 = {
           Roll: v327.roll,
@@ -1605,7 +1758,12 @@ window.exportEduScoreAdmin = async function (type) {
       const classLevel = window.getClassLevel ? window.getClassLevel(cls) : "Basic";
       
       // Filter subjects for EduScore exactly like in app-core.js
-      let allSubjects = [...new Set(marksData.filter(m => m.students?.class === cls).map(m => window.normalizeSubjectName ? window.normalizeSubjectName(m.subject) : m.subject))].sort();
+      let allSubjects = [...new Set(marksData.filter(m => m.students?.class === cls).map(m => window.normalizeSubjectName ? window.normalizeSubjectName(m.subject) : m.subject))];
+      if (window.sortSubjectsByStandardOrder) {
+        allSubjects = window.sortSubjectsByStandardOrder(allSubjects);
+      } else {
+        allSubjects.sort();
+      }
       
       const filteredSubjects = allSubjects.filter(sub => {
         const lowerSub = sub.toLowerCase().trim();
@@ -1640,16 +1798,179 @@ window.exportEduScoreAdmin = async function (type) {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheetData), cls.replace("Grade ", "G").substring(0, 31));
     }
     
-    const dateStr = new Date().toISOString().split("T")[0];
+    const dateStr = getLocalToday();
     const termStr = selectedTerm ? "_" + selectedTerm.replace(/\s+/g, "_") : "";
     const typeStr = type === "theory" ? "Theory" : "Practical";
     const filename = `EduScore_${typeStr}_Marks${termStr}_${dateStr}.xlsx`;
     
     await window.saveExcel(wb, filename);
-    toast(`EduScore ${typeStr} export saved as "${filename}"`);
+    toast(`Exported: ${filename}`);
   } catch (err) {
     console.error("exportEduScoreAdmin error", err);
-    toast("Export failed: " + err.message);
+    toast("EduScore export failed: " + err.message);
+  }
+};
+
+window.adminExportEduScore = () => window.exportEduScoreAdmin('practical');
+window.loadMoreStudents = function () { if (typeof loadStudents === 'function') loadStudents(true); };
+
+let adminComplaintsList = [];
+
+window.loadAdminComplaints = async function () {
+  const listDiv = document.getElementById("admin-complaints-list");
+  if (!listDiv) return;
+  listDiv.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-muted)">Loading complaints...</div>';
+
+  try {
+    const { data, error } = await v1
+      .from("parent_complaints")
+      .select("id, student_id, parent_id, category, message, status, created_at")
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+
+    adminComplaintsList = (data || []).map(c => {
+      const student = (allStudents || []).find(s => String(s.id) === String(c.student_id));
+      const parent = (allParents || []).find(p => String(p.id) === String(c.parent_id));
+      return {
+        ...c,
+        studentName: student ? student.name : "Unknown Student",
+        studentClass: student ? student.class : "—",
+        studentRoll: student ? student.roll : "—",
+        parentName: parent ? parent.full_name : "Parent"
+      };
+    });
+
+    window.renderAdminComplaints();
+  } catch (err) {
+    console.error("loadAdminComplaints error:", err);
+    listDiv.innerHTML = `<div class="error-msg" style="text-align:center;padding:2rem;color:var(--error);">Failed to load complaints: ${err.message}</div>`;
+  }
+};
+
+window.renderAdminComplaints = function () {
+  const listDiv = document.getElementById("admin-complaints-list");
+  if (!listDiv) return;
+
+  if (!adminComplaintsList.length) {
+    listDiv.innerHTML = `
+      <div class="empty-state" style="text-align:center;padding:3rem;">
+        <i data-lucide="message-square-check" style="opacity:0.3;width:48px;height:48px;margin-bottom:1rem;color:var(--text-muted)"></i>
+        <p style="color:var(--text-muted)">No complaints or suggestions received yet.</p>
+      </div>`;
+    if (window.lucide) lucide.createIcons();
+    return;
+  }
+
+  listDiv.innerHTML = adminComplaintsList.map(c => {
+    const isResolved = c.status === "Resolved";
+    const statusBg = isResolved ? "#dcfce7" : "#fef3c7";
+    const statusColor = isResolved ? "#16a34a" : "#d97706";
+    const borderLeft = isResolved ? "#10b981" : "#f59e0b";
+
+    return `
+      <div class="card" style="padding:1.25rem; margin-bottom:1rem; border-left:4px solid ${borderLeft};">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.5rem; flex-wrap:wrap; gap:0.5rem;">
+          <div>
+            <span style="font-size:0.7rem; font-weight:800; text-transform:uppercase; background:#e0e7ff; color:var(--primary); padding:0.2rem 0.5rem; border-radius:4px; margin-right:0.5rem;">${escapeHtml(c.category || 'General')}</span>
+            <strong style="font-size:0.95rem; color:var(--text-main);">${escapeHtml(c.studentName)}</strong>
+            <span style="font-size:0.75rem; color:var(--text-muted);">(${escapeHtml(c.studentClass)} | Roll: ${c.studentRoll})</span>
+          </div>
+          <span style="background:${statusBg}; color:${statusColor}; padding:0.2rem 0.6rem; border-radius:1rem; font-size:0.7rem; font-weight:800;">${c.status || 'Pending'}</span>
+        </div>
+
+        <div style="background:#f8fafc; padding:0.75rem 1rem; border-radius:8px; margin:0.75rem 0; font-size:0.85rem; color:#334155; line-height:1.5;">
+          ${escapeHtml(c.message)}
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+          <div style="font-size:0.7rem; color:var(--text-muted);">
+            From: <b>${escapeHtml(c.parentName)}</b> &bull; 📅 ${formatDateLabel(c.created_at ? c.created_at.split('T')[0] : '')} ${new Date(c.created_at).toLocaleTimeString('en-NP', { hour: '2-digit', minute: '2-digit' })}
+          </div>
+          <div style="display:flex; gap:0.5rem;">
+            <button class="btn btn-secondary btn-sm" style="color:${isResolved ? '#d97706' : '#16a34a'}; background:${isResolved ? '#fef3c7' : '#dcfce7'}; border:none; padding:0.35rem 0.75rem;" onclick="window.updateComplaintStatus('${c.id}', '${isResolved ? 'Pending' : 'Resolved'}')">
+              <i data-lucide="${isResolved ? 'rotate-ccw' : 'check'}" style="width:12px;height:12px;margin-right:4px;"></i> ${isResolved ? 'Re-open' : 'Mark Resolved'}
+            </button>
+            <button class="btn btn-secondary btn-sm" style="color:var(--error); background:var(--error-light); border:none; padding:0.35rem 0.6rem;" onclick="window.deleteComplaint('${c.id}')" title="Delete">
+              <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
+            </button>
+          </div>
+        </div>
+      </div>`;
+  }).join("");
+
+  if (window.lucide) lucide.createIcons();
+};
+
+window.updateComplaintStatus = async function (id, status) {
+  try {
+    toast(`Updating status to ${status}...`);
+    const { error } = await v1.from("parent_complaints").update({ status }).eq("id", id);
+    if (error) throw error;
+    toast(`Complaint marked as ${status}!`);
+    await window.loadAdminComplaints();
+  } catch (err) {
+    console.error("updateComplaintStatus error:", err);
+    toast("Error updating complaint: " + err.message);
+  }
+};
+
+window.deleteComplaint = async function (id) {
+  if (!confirm("Are you sure you want to delete this complaint?")) return;
+  try {
+    toast("Deleting complaint...");
+    const { error } = await v1.from("parent_complaints").delete().eq("id", id);
+    if (error) throw error;
+    toast("Complaint deleted.");
+    await window.loadAdminComplaints();
+  } catch (err) {
+    console.error("deleteComplaint error:", err);
+    toast("Error deleting complaint: " + err.message);
+  }
+};
+
+window.loadAdminPracticalMarksData = async function () {
+  const classSelect = document.getElementById("practicalmarks-class");
+  const termSelect = document.getElementById("practicalmarks-term");
+  const wrap = document.getElementById("practicalmarks-table-wrap");
+  if (!wrap) return;
+  const cls = classSelect?.value || "";
+  const term = termSelect?.value || "First Term";
+  wrap.innerHTML = '<p style="text-align:center;padding:1.5rem;color:var(--text-muted)">Loading practical marks...</p>';
+  try {
+    let q = v1.from("student_practical_marks").select("student_id, subject_id, total_practical_score, criteria_breakdown, term_id");
+    if (term) q = q.eq("term_id", term);
+    const { data: pData, error } = await q;
+    if (error) throw error;
+    
+    let filteredStudents = allStudents || [];
+    if (cls) filteredStudents = filteredStudents.filter(s => s.class === cls);
+    
+    if (!filteredStudents.length) {
+      wrap.innerHTML = '<div class="empty-state"><p>No students found for selected class.</p></div>';
+      return;
+    }
+    
+    let tableHtml = `<table class="table" style="width:100%;font-size:0.82rem;"><thead><tr><th>Roll</th><th>Student Name</th><th>Class</th><th>Subject</th><th>Practical Score</th></tr></thead><tbody>`;
+    let count = 0;
+    filteredStudents.forEach(st => {
+      const stMarks = (pData || []).filter(p => String(p.student_id) === String(st.id));
+      if (stMarks.length > 0) {
+        stMarks.forEach(sm => {
+          count++;
+          const subName = window.subjectsDb?.find(s => s.id === sm.subject_id)?.name || sm.subject_id || 'Subject';
+          tableHtml += `<tr><td>${st.roll || '-'}</td><td>${escapeHtml(st.name)}</td><td>${escapeHtml(st.class)}</td><td>${escapeHtml(subName)}</td><td><strong>${sm.total_practical_score ?? '-'}</strong></td></tr>`;
+        });
+      }
+    });
+    if (count === 0) {
+      tableHtml += `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:1.5rem;">No practical marks entered for ${term}.</td></tr>`;
+    }
+    tableHtml += `</tbody></table>`;
+    wrap.innerHTML = tableHtml;
+  } catch (err) {
+    console.error("loadAdminPracticalMarksData error", err);
+    wrap.innerHTML = `<div class="error-msg">Failed to load practical marks: ${err.message}</div>`;
   }
 };
 
@@ -2410,7 +2731,7 @@ window.initNepaliReportsDropdowns = function () {
   } else {
     const v563 = ["Baisakh", "Jestha", "Ashadh", "Shrawan", "Bhadra", "Ashoj", "Kartik", "Mangsir", "Poush", "Magh", "Falgun", "Chaitra"];
     v555.innerHTML = v563.map((v564, v565) => "<option value=\"" + (v565 + 1) + "\">" + v564 + "</option>").join("");
-    v554.innerHTML = "<option value=\"2080\">2080</option><option value=\"2081\" selected>2081</option><option value=\"2082\">2082</option><option value=\"2083\">2083</option>";
+    v554.innerHTML = "<option value=\"2080\">2080</option><option value=\"2081\">2081</option><option value=\"2082\">2082</option><option value=\"2083\" selected>2083</option><option value=\"2084\">2084</option>";
   }
 };
 window.exportNepaliMonthlyAttendance = async function () {
@@ -3626,9 +3947,33 @@ window.updateNotificationBadges = async function () {
         v856.style.display = "none";
       }
     }
+
+    // Pending parent complaints badge
+    let pendingComplaints = 0;
+    try {
+      const { count: cCount, error: cErr } = await v1.from("parent_complaints").select("*", {
+        count: "exact",
+        head: true
+      }).eq("status", "Pending");
+      if (!cErr && cCount) pendingComplaints = cCount;
+    } catch(e) {}
+    
+    const badgeComplaints = document.getElementById("more-badge-complaints");
+    if (badgeComplaints) {
+      if (pendingComplaints > 0) {
+        badgeComplaints.textContent = pendingComplaints;
+        badgeComplaints.style.display = "flex";
+        badgeComplaints.style.alignItems = "center";
+        badgeComplaints.style.justifyContent = "center";
+      } else {
+        badgeComplaints.style.display = "none";
+      }
+    }
+
+    const totalBadgeCount = (v854 || 0) + pendingComplaints;
     const v857 = document.getElementById("badge-more");
     if (v857) {
-      if (v854 > 0) {
+      if (totalBadgeCount > 0) {
         v857.style.display = "block";
       } else {
         v857.style.display = "none";
@@ -3747,7 +4092,7 @@ window.exportTeachers = async function () {
     const {
       data: v876,
       error: v877
-    } = await v1.from("profiles").select("full_name, email, mobile, description, assigned_classes").eq("role", "teacher").order("full_name");
+    } = await v1.from("profiles").select("id, full_name, phone, mobile, description, assigned_classes").eq("role", "teacher").order("full_name");
     if (v877) {
       throw v877;
     }
@@ -3882,14 +4227,19 @@ window.loadCASData = async function () {
   }
   v916.innerHTML = "<div style=\"text-align:center; padding:2rem;\"><div class=\"spinner\" style=\"margin:0 auto\"></div><p style=\"color:var(--text-muted);margin-top:0.5rem;\">Loading CAS...</p></div>";
   try {
+    const normSelectedTheme = window.normalizeNepaliText ? window.normalizeNepaliText(v915) : (v915 || "").trim();
     const {
       data: v921,
       error: v922
-    } = await v1.from("cas_learning_outcomes").select("*").eq("subject", v914).eq("class_level", v919).eq("theme", v915);
+    } = await v1.from("cas_learning_outcomes").select("*").eq("subject", v914).eq("class_level", v919);
     if (v922) {
       throw v922;
     }
-    let v923 = v921 || [];
+    let v923 = (v921 || []).filter(item => {
+      if (!v915 || v915 === "General" || v915 === "सबै") return true;
+      const normItemTheme = window.normalizeNepaliText ? window.normalizeNepaliText(item.theme) : (item.theme || "").trim();
+      return normItemTheme === normSelectedTheme || normItemTheme.includes(normSelectedTheme) || normSelectedTheme.includes(normItemTheme);
+    });
     
     // Grade-based indicator filtering (Class 1, 2, 3, 4, 5 client-side prefix matching)
     const gradeMatch = v917.match(/\d+/);
@@ -3897,7 +4247,7 @@ window.loadCASData = async function () {
     if (gradeNum) {
       v923 = v923.filter(item => {
         const parts = item.indicator_code.split('-');
-        if (parts.length >= 2) {
+        if (parts.length >= 2 && !isNaN(parts[1])) {
           return parts[1] === gradeNum;
         }
         return true;
@@ -3906,11 +4256,18 @@ window.loadCASData = async function () {
 
     if (v923.length === 0) {
       v923 = v920.criteria
-        .filter(c => !c.skill || c.skill === v915 || c.theme === v915)
+        .filter(c => {
+          if (!c.theme && !c.skill) return true;
+          const cTheme = window.normalizeNepaliText ? window.normalizeNepaliText(c.theme || c.skill) : (c.theme || c.skill || '').trim();
+          return !cTheme || cTheme === normSelectedTheme || cTheme.includes(normSelectedTheme) || normSelectedTheme.includes(cTheme);
+        })
         .map((v933, v934) => ({
-          id: "fallback-" + v934,
+          id: window.generateCASUUID ? window.generateCASUUID(v933.code || (v914 + "-" + v915 + "-" + v934)) : ("fallback-" + v934),
           indicator_code: v933.code || "IND-" + (v934 + 1),
-          description: v933.desc || v933
+          description: v933.desc || v933.description || v933,
+          subject: v914,
+          class_level: v919,
+          theme: v915
         }));
     }
     const {
@@ -3938,40 +4295,46 @@ window.loadCASData = async function () {
         const v942 = v937 ? parseInt(v937, 10) : null;
         const v943 = v939 ? parseInt(v939, 10) : null;
         let v944 = "";
-        if (v943) {
+        let v945 = false;
+        if (v943 !== null) {
           v944 = v943;
-        } else if (v942 && v942 >= 3) {
+          v945 = true;
+          v928 += v943;
+          v929++;
+        } else if (v942 !== null) {
           v944 = v942;
-        }
-        if (v944) {
-          v928 += parseInt(v944, 10);
+          v928 += v942;
           v929++;
         }
-        const v945 = ["Classroom Participation", "Oral Work", "Written Work", "Project/Practical Work", "Observation"];
-        v927 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v935.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(v935.description) + "</span>\n                        " + (v941 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                            " + [1, 2, 3, 4].map(v947 => "\n                                <button class=\"btn btn-sm " + (v942 === v947 ? "btn-primary" : "btn-ghost") + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 1, " + v947 + ", document.getElementById('method-p1-" + v935.id + "').value)\">" + v947 + "</button>\n                            ").join("") + "\n                        </div>\n                        <select id=\"method-p1-" + v935.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 1, " + (v942 || "null") + ", this.value)\">\n                            " + v945.map(v948 => "<option value=\"" + v948 + "\" " + (v938 === v948 ? "selected" : "") + ">" + v948 + "</option>").join("") + "\n                        </select>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        " + (v942 === 1 || v942 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                                " + [3, 4].map(v949 => "\n                                    <button class=\"btn btn-sm " + (v943 === v949 ? "btn-primary" : "btn-ghost") + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 2, " + v949 + ", document.getElementById('method-p2-" + v935.id + "').value)\">" + v949 + "</button>\n                                ").join("") + "\n                            </div>\n                            <select id=\"method-p2-" + v935.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 2, " + (v943 || "null") + ", this.value)\">\n                                " + v945.map(v950 => "<option value=\"" + v950 + "\" " + (v940 === v950 ? "selected" : "") + ">" + v950 + "</option>").join("") + "\n                            </select>\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support phase required</span>") + "\n                    </td>\n                </tr>";
+        v927 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v935.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(v935.description) + "</span>\n                        " + (v941 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                            " + [1, 2, 3, 4].map(v947 => "\n                                <button class=\"btn btn-sm " + (v942 === v947 ? "btn-primary" : "btn-ghost") + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 1, " + v947 + ", document.getElementById('method-p1-" + v935.id + "').value)\">" + v947 + "</button>\n                            ").join("") + "\n                        </div>\n                        <select id=\"method-p1-" + v935.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 1, " + (v942 || "null") + ", this.value)\">\n                            " + ["Observation", "Classroom Participation", "Project Work", "Practical Work", "Oral Work", "Portfolio / Work Sample", "Peer Assessment"].map(v948 => "<option value=\"" + v948 + "\" " + (v938 === v948 ? "selected" : "") + ">" + v948 + "</option>").join("") + "\n                        </select>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        " + (v942 === 1 || v942 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                                " + [3, 4].map(v949 => "\n                                    <button class=\"btn btn-sm " + (v943 === v949 ? "btn-primary" : "btn-ghost") + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 2, " + v949 + ", document.getElementById('method-p2-" + v935.id + "').value)\">" + v949 + "</button>\n                                ").join("") + "\n                            </div>\n                            <select id=\"method-p2-" + v935.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 2, " + (v943 || "null") + ", this.value)\">\n                                " + ["Observation", "Classroom Participation", "Project Work", "Practical Work", "Oral Work", "Portfolio / Work Sample", "Peer Assessment"].map(v950 => "<option value=\"" + v950 + "\" " + (v940 === v950 ? "selected" : "") + ">" + v950 + "</option>").join("") + "\n                            </select>\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
       });
       v927 += "</tbody></table>";
     } else {
-      v927 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 4-5 Continuous Evaluation (100% Formative - 2083 guidelines)</h3>";
+      v927 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 4-5 Continuous Assessment (CAS 50% + Written Exam 50%)</h3>";
       v927 += "<table style=\"width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem;\">";
-      v927 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Learning Outcome / Indicator</th><th style=\"padding:0.75rem 0.5rem; width:200px; text-align:center;\">Regular Evaluation (नियमित)</th><th style=\"padding:0.75rem 0.5rem; width:200px; text-align:center;\">Support Evaluation (थप सहायता)</th></tr></thead><tbody>";
+      v927 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Competency / Criteria</th><th style=\"padding:0.75rem 0.5rem; text-align:center; width:140px;\">Achievement Rating (1 - 4)</th><th style=\"padding:0.75rem 0.5rem; text-align:center; width:140px;\">Remedial Rating (3 - 4)</th></tr></thead><tbody>";
       v923.forEach(v951 => {
         const v952 = v926.find(v958 => v958.outcome_id === v951.id || v951.id.startsWith && v951.id.startsWith("fallback-") && v958.outcome_id === v951.id);
         const v953 = v952 ? v952.phase1_rating : "";
         const v954 = v952 ? v952.phase2_rating : "";
         const v955 = v953 ? parseInt(v953, 10) : null;
         const v956 = v954 ? parseInt(v954, 10) : null;
-        let v957 = v956 || v955;
-        if (v957) {
-          v928 += v957;
+        let v957 = "";
+        if (v956 !== null) {
+          v957 = v956;
+          v928 += v956;
+          v929++;
+        } else if (v955 !== null) {
+          v957 = v955;
+          v928 += v955;
           v929++;
         }
-        v927 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v951.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(v951.description) + "</span>\n                        " + ((v955 === 1 || v955 === 2) && !v956 ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Corrective teaching required! Log Phase 2 support score.</div>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        <div style=\"display:flex; gap:0.25rem; justify-content:center;\">\n                            " + [1, 2, 3, 4].map(v959 => "\n                                <button class=\"btn btn-sm " + (v955 === v959 ? "btn-primary" : "btn-ghost") + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 1, " + v959 + ", 'Regular Assessment')\">" + v959 + "</button>\n                            ").join("") + "\n                        </div>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        " + (v955 === 1 || v955 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; justify-content:center;\">\n                                " + [3, 4].map(v960 => "\n                                    <button class=\"btn btn-sm " + (v956 === v960 ? "btn-primary" : "btn-ghost") + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 2, " + v960 + ", 'Remedial Support')\">" + v960 + "</button>\n                                ").join("") + "\n                            </div>\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
+        v927 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v951.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(v951.description) + "</span>\n                        " + ((v955 === 1 || v955 === 2) && !v956 ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Corrective teaching required! Log Phase 2 support score.</div>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        <div style=\"display:flex; gap:0.25rem; justify-content:center;\">\n                            " + [1, 2, 3, 4].map(v959 => "\n                                <button class=\"btn btn-sm " + (v955 === v959 ? "btn-primary" : "btn-ghost") + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 1, " + v959 + ", 'Regular Assessment')\">" + v959 + "</button>\n                            ").join("") + "\n                        </div>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        " + (v955 === 1 || v955 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; justify-content:center;\">\n                                " + [3, 4].map(v960 => "\n                                    <button class=\"btn btn-sm " + (v956 === v960 ? "btn-primary" : "btn-ghost") + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 2, " + v960 + ", 'Remedial Support')\">" + v960 + "</button>\n                                ").join("") + "\n                            </div>\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
       });
       v927 += "</tbody></table>";
     }
-    const v930 = v929 * 4;
-    const v931 = v930 > 0 ? (v928 / v930 * 100).toFixed(1) : 0;
+    const v930 = v923.length * 4;
+    const v931 = v930 > 0 ? Math.round(v928 / v930 * 100) : 0;
     let v932 = "";
     if (v919 === "1-3") {
       const v961 = v929 > 0 ? (v928 / v929).toFixed(1) : "—";
@@ -3997,26 +4360,48 @@ window.loadCASData = async function () {
 window.savePortfolioLog = async function (v968, v969, v970, v971, v972) {
   try {
     const v973 = document.getElementById("cas-term")?.value || "First Term";
+    const selectedSub = document.getElementById("cas-subject")?.value || "Continuous Assessment";
+    const selectedCls = document.getElementById("cas-class")?.value || "Grade 1";
+    const selectedTheme = document.getElementById("cas-theme")?.value || "General";
+    const isEarly = ["PG", "Nursery", "LKG", "UKG"].includes(selectedCls);
+    const classLevel = isEarly ? selectedCls : (selectedCls.match(/grade\s*[1-3]$/i) || selectedCls.match(/^class\s*[1-3]$/i) ? "1-3" : "4-5");
+
+    const safeOutcomeId = window.generateCASUUID ? window.generateCASUUID(v969) : v969;
+    if (window.ensureCASOutcome) {
+      await window.ensureCASOutcome(v1, safeOutcomeId, {
+        subject: selectedSub,
+        class_level: classLevel,
+        theme: selectedTheme,
+        indicator_code: String(v969),
+        description: "CAS Evaluation Indicator " + v969
+      });
+    }
+
+    const evalUserId = (window.currentUserProfile?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(window.currentUserProfile.id))
+      ? window.currentUserProfile.id
+      : null;
+
+    const parsedRating = (v971 === "null" || v971 === null || v971 === undefined) ? null : parseInt(v971, 10);
     const v974 = {
       student_id: v968,
-      outcome_id: v969,
+      outcome_id: safeOutcomeId,
       term_id: v973,
-      evaluated_by: window.currentUserProfile?.id || window.currentUser?.id,
+      evaluated_by: evalUserId,
       updated_at: new Date().toISOString()
     };
     if (v970 === 1) {
-      v974.phase1_rating = v971 === "null" ? null : v971;
+      v974.phase1_rating = parsedRating;
       v974.phase1_method = v972;
-      v974.remedial_status = v971 <= 2 ? "Requires Support" : "Completed";
+      v974.remedial_status = (parsedRating && parsedRating <= 2) ? "Requires Support" : "Completed";
     } else {
-      v974.phase2_rating = v971 === "null" ? null : v971;
+      v974.phase2_rating = parsedRating;
       v974.phase2_method = v972;
       v974.remedial_status = "Completed";
       v974.phase2_date = new Date().toISOString();
     }
     const {
       data: v975
-    } = await v1.from("cas_student_portfolio_log").select("*").eq("student_id", v968).eq("outcome_id", v969).eq("term_id", v973).maybeSingle();
+    } = await v1.from("cas_student_portfolio_log").select("*").eq("student_id", v968).eq("outcome_id", safeOutcomeId).eq("term_id", v973).maybeSingle();
     const {
       error: v976
     } = await v1.from("cas_student_portfolio_log").upsert({
@@ -4032,6 +4417,157 @@ window.savePortfolioLog = async function (v968, v969, v970, v971, v972) {
     window.loadCASData();
   } catch (v977) {
     console.error("Error saving CAS:", v977);
-    toast("Failed to save portfolio rating");
+    toast("Failed to save portfolio rating: " + (v977.message || v977));
   }
+};
+window.loadEduScoreSync = async function () {
+    const btn = event?.currentTarget;
+    if (btn) btn.innerHTML = '<i data-lucide="loader" class="spin"></i> Syncing...';
+    try {
+        if (typeof loadStudents === 'function') await loadStudents(true);
+        const frame = document.getElementById('eduscore-frame');
+        if (!frame || !frame.contentWindow || !frame.contentWindow.extractEMISData || !frame.contentWindow.injectEMISData) {
+            throw new Error('EduScore frame not fully loaded.');
+        }
+        const existingEduData = await frame.contentWindow.extractEMISData();
+        const mappedData = {
+            schoolName: existingEduData?.schoolName || 'Holy Garden English Secondary School',
+            schoolAddress: existingEduData?.schoolAddress || 'Byasi, Bhaktapur-2',
+            schoolPhone: existingEduData?.schoolPhone || '01-4822769',
+            schoolEmail: existingEduData?.schoolEmail || 'holygarden@example.com',
+            classes: existingEduData?.classes || [],
+            subjects: existingEduData?.subjects || [],
+            students: allStudents,
+            exams: existingEduData?.exams || [],
+            grades: existingEduData?.grades || [],
+            settings: existingEduData?.settings || {}
+        };
+        // Fix: injectEMISData expects 4 positional args (students, exams, subjects, marks)
+        await frame.contentWindow.injectEMISData(
+            mappedData.students,
+            mappedData.exams,
+            mappedData.subjects,
+            mappedData.marks || []
+        );
+        toast('Student roster pulled and synced successfully!', 3000);
+    } catch (err) {
+        console.error('loadEduScoreSync error', err);
+        toast('Sync failed: ' + err.message, 5000);
+    } finally {
+        if (btn) btn.innerHTML = 'Pull Student Roster';
+        if (window.lucide) lucide.createIcons();
+    }
+};
+
+window.initAdminLessonPlans = function() {
+    const classFilter = document.getElementById('admin-lp-class-filter');
+    if (classFilter && classFilter.options.length <= 1) {
+        if (window.CLASS_OPTIONS) {
+            classFilter.innerHTML = '<option value="">All Classes</option>' + window.CLASS_OPTIONS.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        }
+    }
+    window.renderAdminLessonPlans();
+};
+
+window.renderAdminLessonPlans = async function() {
+    const listDiv = document.getElementById('admin-lessonplans-list');
+    if (!listDiv) return;
+    const filterClass = document.getElementById('admin-lp-class-filter')?.value;
+    
+    listDiv.innerHTML = '<div style="text-align:center; padding:2rem;"><div class="spinner" style="margin:0 auto"></div><p style="color:var(--text-muted);margin-top:0.5rem;">Loading Lesson Plans...</p></div>';
+    
+    try {
+        let query = window.supabase.from('lesson_plans').select('*').eq('is_hidden', false).order('date', { ascending: false }).limit(50);
+        if (filterClass) {
+            query = query.eq('class_name', filterClass);
+        }
+        
+        const { data, error } = await query;
+        if (error) throw error;
+        
+        if (!data || data.length === 0) {
+            listDiv.innerHTML = `
+                <div class="empty-state" style="padding: 2rem; text-align: center; color: var(--text-muted);">
+                    <div style="background:#fef9c3;width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 1rem">
+                        <i data-lucide="book-open-check" style="color:#ca8a04;width:32px;height:32px;"></i>
+                    </div>
+                    <p>No lesson plans found.</p>
+                </div>
+            `;
+            if (window.lucide) window.lucide.createIcons();
+            return;
+        }
+        
+        let html = '<div style="padding:1rem;">';
+        data.forEach((p, idx) => {
+            html += `
+                <div class="card" style="margin-bottom:1rem; padding:1.25rem;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1rem;">
+                        <div>
+                            <h3 style="margin:0; font-size:1.2rem; font-weight:700; color:var(--text-main);">${idx + 1}. ${escapeHtml(p.topic)}</h3>
+                            <div style="display:flex; align-items:center; gap:0.5rem; margin-top:0.4rem; font-size:0.85rem; color:var(--text-muted);">
+                                <span style="background:#e0e7ff; color:#4f46e5; padding:0.2rem 0.6rem; border-radius:12px; font-weight:600;">${escapeHtml(p.subject)}</span>
+                                <span><i data-lucide="calendar" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i> ${window.formatDateLabel ? window.formatDateLabel(p.date) : p.date}</span>
+                                <span><i data-lucide="users" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i> ${escapeHtml(p.class_name)}</span>
+                            </div>
+                        </div>
+                        <button class="btn btn-sm btn-outline" style="color:#ef4444; border-color:#fca5a5;" onclick="if(confirm('Are you sure you want to delete this lesson plan?')) window.deleteAdminLessonPlan('${p.id}')">
+                            <i data-lucide="trash-2" style="width:16px;height:16px;"></i> Delete
+                        </button>
+                    </div>
+                    
+                    ${p.objectives ? `
+                    <div style="margin-top:1rem; padding:1rem; background:#f8fafc; border-left:4px solid #3b82f6; border-radius:4px;">
+                        <h4 style="font-size:0.9rem; font-weight:600; color:#1e40af; margin:0 0 0.5rem 0; display:flex; align-items:center; gap:0.4rem;"><i data-lucide="target" style="width:16px;height:16px;"></i> Learning Objectives</h4>
+                        <p style="white-space:pre-wrap; margin:0; font-size:0.95rem; color:var(--text-main); line-height:1.5;">${window.formatMarkdown ? window.formatMarkdown(p.objectives) : escapeHtml(p.objectives)}</p>
+                    </div>` : ''}
+                    
+                    ${p.activities ? `
+                    <div style="margin-top:1rem; padding:1rem; background:#fefce8; border-left:4px solid #eab308; border-radius:4px;">
+                        <h4 style="font-size:0.9rem; font-weight:600; color:#a16207; margin:0 0 0.5rem 0; display:flex; align-items:center; gap:0.4rem;"><i data-lucide="activity" style="width:16px;height:16px;"></i> Key Activities</h4>
+                        <p style="white-space:pre-wrap; margin:0; font-size:0.95rem; color:var(--text-main); line-height:1.5;">${window.formatMarkdown ? window.formatMarkdown(p.activities) : escapeHtml(p.activities)}</p>
+                    </div>` : ''}
+                    
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem; margin-top:1rem;">
+                        ${p.materials ? `
+                        <div style="padding:1rem; background:#f1f5f9; border-left:4px solid #64748b; border-radius:4px;">
+                            <h4 style="font-size:0.9rem; font-weight:600; color:#334155; margin:0 0 0.5rem 0; display:flex; align-items:center; gap:0.4rem;"><i data-lucide="package" style="width:16px;height:16px;"></i> Materials</h4>
+                            <p style="white-space:pre-wrap; margin:0; font-size:0.9rem; color:var(--text-main); line-height:1.5;">${window.formatMarkdown ? window.formatMarkdown(p.materials) : escapeHtml(p.materials)}</p>
+                        </div>` : ''}
+                        
+                        ${p.assessment ? `
+                        <div style="padding:1rem; background:#f0fdf4; border-left:4px solid #22c55e; border-radius:4px;">
+                            <h4 style="font-size:0.9rem; font-weight:600; color:#166534; margin:0 0 0.5rem 0; display:flex; align-items:center; gap:0.4rem;"><i data-lucide="check-circle" style="width:16px;height:16px;"></i> Assessment</h4>
+                            <p style="white-space:pre-wrap; margin:0; font-size:0.9rem; color:var(--text-main); line-height:1.5;">${window.formatMarkdown ? window.formatMarkdown(p.assessment) : escapeHtml(p.assessment)}</p>
+                        </div>` : ''}
+                    </div>
+                </div>
+            `;
+        });
+        html += '</div>';
+        
+        listDiv.innerHTML = html;
+        if (window.lucide) window.lucide.createIcons();
+    } catch (err) {
+        console.error("Error loading lesson plans", err);
+        listDiv.innerHTML = `<div style="padding:2rem; text-align:center; color:#ef4444;">Failed to load lesson plans: ${err.message}</div>`;
+    }
+};
+
+window.deleteAdminLessonPlan = async function(id) {
+    try {
+        const { data, error } = await window.supabase.from('lesson_plans').delete().eq('id', id).select();
+        if (error) throw error;
+        
+        if (!data || data.length === 0) {
+            alert("Delete failed! Supabase Row Level Security (RLS) is blocking the Admin from deleting this lesson plan. Please go to your Supabase SQL Editor and run the policy command provided in the walkthrough.");
+            return;
+        }
+        
+        if (window.toast) window.toast('Lesson plan deleted successfully');
+        window.renderAdminLessonPlans();
+    } catch(e) {
+        console.error("Failed to delete lesson plan:", e);
+        if (window.toast) window.toast('Failed to delete lesson plan');
+    }
 };
