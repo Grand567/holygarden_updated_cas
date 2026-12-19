@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Fix Admin RLS Policy</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 60px auto; padding: 2rem; background: #f0f4ff; }
+    h1 { color: #4f46e5; }
+    .card { background: white; border-radius: 12px; padding: 1.5rem; box-shadow: 0 2px 12px rgba(0,0,0,0.08); margin-bottom: 1.5rem; }
+    button { background: #4f46e5; color: white; border: none; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 1rem; cursor: pointer; width: 100%; }
+    button:hover { background: #4338ca; }
+    button:disabled { background: #a5b4fc; cursor: not-allowed; }
+    .status { margin-top: 1rem; padding: 1rem; border-radius: 8px; font-weight: 600; display: none; }
+    .success { background: #d1fae5; color: #065f46; }
+    .error { background: #fee2e2; color: #991b1b; }
+    pre { background: #1e1e2e; color: #cdd6f4; padding: 1rem; border-radius: 8px; font-size: 0.8rem; overflow-x: auto; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🔐 Fix Admin RLS Policy</h1>
+    <p>This tool adds the Row Level Security policy that allows the Admin to view all teacher and parent profiles.</p>
+    <p><strong>You must be logged in as Admin to run this fix.</strong></p>
+    <button id="fixBtn" onclick="applyFix()">Apply RLS Fix Now</button>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div class="card">
+    <h3>What this does</h3>
+    <p>Adds this SQL policy to your Supabase <code>profiles</code> table:</p>
+    <pre id="safe-sql-snippet">CREATE OR REPLACE FUNCTION public.get_auth_role()
+RETURNS TEXT AS $$
+  SELECT role FROM public.profiles WHERE id = auth.uid();
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+DROP POLICY IF EXISTS "Admin can read all profiles" ON public.profiles;
+DROP POLICY IF EXISTS "Profiles read policy" ON public.profiles;
+CREATE POLICY "Profiles read policy"
+ON public.profiles FOR SELECT TO authenticated
+USING (
+  auth.uid() = id
+  OR public.get_auth_role() IN ('admin', 'accountant', 'teacher', 'cashier')
+);</pre>
+  </div>
+
+  <script type="module">
+    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+    import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    window.applyFix = async function() {
+      const btn = document.getElementById('fixBtn');
+      const statusEl = document.getElementById('status');
+      btn.disabled = true;
+      btn.textContent = 'Applying fix...';
+      statusEl.style.display = 'none';
+
+      try {
+        // Check session
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData?.session) {
+          throw new Error('You are not logged in. Please log in as Admin first.');
+        }
+
+        // Check if current user is admin
+        const { data: profile } = await supabase.from('profiles')
+          .select('role').eq('id', sessionData.session.user.id).single();
+
+        if (!profile || profile.role !== 'admin') {
+          throw new Error('Only Admin users can apply this fix. Current role: ' + (profile?.role || 'unknown'));
+        }
+
+        // Call the fix-rls edge function (returns verified SECURITY DEFINER SQL)
+        const token = sessionData.session.access_token;
+        const res = await fetch(SUPABASE_URL + '/functions/v1/fix-rls', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + token,
+            'apikey': SUPABASE_ANON_KEY
+          },
+          body: JSON.stringify({ action: 'fix-admin-rls' })
+        });
+
+        const result = await res.json();
+
+        if (res.ok && result.success) {
+          statusEl.className = 'status success';
+          statusEl.textContent = '✅ RLS policy applied! Teacher profiles should now load correctly. Please restart the app.';
+        } else {
+          if (result?.sql) {
+            const snippet = document.getElementById('safe-sql-snippet');
+            if (snippet) snippet.textContent = result.sql;
+          }
+          // Edge function requires manual SQL execution for security (no exec_sql RPC)
+          statusEl.className = 'status error';
+          statusEl.innerHTML = `
+            ℹ️ Direct DDL execution via Edge Function is disabled for security.<br><br>
+            <strong>Apply the safe SECURITY DEFINER SQL manually:</strong><br>
+            1. Go to <a href="https://supabase.com/dashboard/project/rfcrnvomvfgermqbtilp/sql/new" target="_blank" rel="noopener noreferrer">Supabase SQL Editor</a><br>
+            2. Paste and run the non-recursive SQL shown below.
+          `;
+        }
+      } catch (err) {
+        statusEl.className = 'status error';
+        statusEl.textContent = '❌ Error: ' + err.message;
+      }
+
+      statusEl.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = 'Apply RLS Fix Now';
+    };
+  </script>
+</body>
+</html>

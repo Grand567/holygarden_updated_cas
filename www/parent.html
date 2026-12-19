@@ -3,12 +3,13 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>Holy Garden English Secondary School - Parent Portal</title>
-    <link rel="stylesheet" href="styles.css?v=1.2.0">
+    <link rel="stylesheet" href="parent-mobile.css?v=1.4.0" media="only screen and (max-width: 959px)">
+    <link rel="stylesheet" href="parent-desktop.css?v=1.4.0" media="only screen and (min-width: 960px), print">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#4f46e5">
     <link rel="apple-touch-icon" href="192.png">
@@ -27,13 +28,70 @@
     <!-- Nepali Date Picker -->
     <link href="./nepali.datepicker.v3.0.0.min.css" rel="stylesheet" type="text/css"/>
     <script src="./nepali.datepicker.v3.0.0.min.js" type="text/javascript"></script>
-    <!-- CryptoJS for eSewa Signature -->
+    <script src="nepali-calendar.js"></script>
+    <!-- Error handling & fallback -->
+    <script>
+        window.addEventListener('error', function(e) {
+            var errDiv = document.createElement('div');
+            errDiv.style.position = 'fixed';
+            errDiv.style.inset = '0';
+            errDiv.style.background = '#fee2e2';
+            errDiv.style.color = '#991b1b';
+            errDiv.style.padding = '2rem';
+            errDiv.style.zIndex = '999999';
+            errDiv.style.fontFamily = 'monospace';
+            errDiv.style.overflow = 'auto';
+            errDiv.innerHTML = '<h2>🚨 Critical JavaScript Error</h2>' +
+                               '<p><b>Message:</b> ' + e.message + '</p>' +
+                               '<p><b>File:</b> ' + e.filename + ' (Line: ' + e.lineno + ', Col: ' + e.colno + ')</p>' +
+                               '<pre style="background:#fff; padding:1rem; border:1px solid #fca5a5; border-radius:8px; white-space:pre-wrap;">' + (e.error && e.error.stack || 'No stack trace available') + '</pre>' +
+                               '<button onclick="location.reload()" style="margin-top:1rem; padding:0.5rem 1rem; background:#991b1b; color:#fff; border:none; border-radius:4px; cursor:pointer;">Reload Page</button>';
+            document.body.appendChild(errDiv);
+            var s = document.getElementById('splash-screen');
+            if (s) s.style.display = 'none';
+        });
+        window.addEventListener('unhandledrejection', function(e) {
+            console.error('Unhandled Promise Rejection:', e.reason);
+            var s = document.getElementById('splash-screen');
+            if (s) s.style.display = 'none';
+        });
+        setTimeout(function() {
+            var s = document.getElementById('splash-screen');
+            if (s) {
+                s.classList.add('hidden');
+                s.style.opacity = '0';
+                s.style.pointerEvents = 'none';
+                setTimeout(function() { try { s.remove(); } catch(e) {} }, 300);
+            }
+        }, 2500);
+    </script>
+    <link rel="stylesheet" href="cinematic-splash.css">
+    <script type="module" src="brand-injector.js"></script>
 </head>
 
 <body>
     <!-- Splash Screen -->
     <div id="splash-screen" class="splash-screen">
-        <div class="spinner"></div>
+        <div class="splash-aurora"></div>
+        <div class="splash-shockwave"></div>
+        <div class="splash-stage">
+            <div class="splash-orbit-outer"></div>
+            <div class="splash-orbit-inner"></div>
+            <div class="splash-logo-box">
+                <img src="512.png" class="splash-logo-img" alt="Holy Garden School Seal">
+                <div class="splash-sheen"></div>
+            </div>
+        </div>
+        <div class="splash-brand">
+            <div class="splash-title">HOLY GARDEN</div>
+            <div class="splash-sub">ENGLISH SECONDARY SCHOOL</div>
+            <div class="splash-divider"></div>
+            <div class="splash-motto">"Education is the bulwark of the nation"</div>
+        </div>
+        <div class="splash-loader">
+            <div class="splash-loader-bar"></div>
+        </div>
+        <div class="splash-status-text">INITIALIZING SECURE EMIS...</div>
     </div>
 
     <div id="app">
@@ -74,17 +132,20 @@
                     <div class="parent-portal-layout">
                         <!-- Vertical Dash Board -->
                         <div id="child-vertical-nav" class="vertical-nav">
-                            <button class="nav-btn active" data-tab="attendance">
+                            <button class="nav-btn" data-tab="attendance">
                                 <i data-lucide="calendar-check"></i> <span>Attendance</span>
                             </button>
                             <button class="nav-btn" data-tab="homework">
                                 <i data-lucide="book-open"></i> <span>Homework</span>
                             </button>
+                            <button class="nav-btn" data-tab="lessonplans">
+                                <i data-lucide="book-open-check"></i> <span>Lesson Plans</span>
+                            </button>
                             <button class="nav-btn" data-tab="marks">
                                 <i data-lucide="bar-chart-3"></i> <span>Academic Marks</span>
                             </button>
                             <button id="nav-btn-cas" class="nav-btn" data-tab="cas" style="display:none;">
-                                <i data-lucide="award"></i> <span>CAS Evaluations</span>
+                                <i data-lucide="award"></i> <span>CAS & Portfolio</span>
                             </button>
                             <button class="nav-btn" data-tab="messages">
                                 <i data-lucide="mail"></i> <span>Messages</span>
@@ -102,6 +163,9 @@
                             </button>
                             <button class="nav-btn" data-tab="receipts">
                                 <i data-lucide="receipt"></i> <span>Receipt & Statement</span>
+                            </button>
+                            <button class="nav-btn" data-tab="complaints">
+                                <i data-lucide="message-square-warning"></i> <span>Complaints</span>
                             </button>
                             <div style="margin-top:auto; padding-top:1rem; border-top:1px solid #f1f5f9;">
                                 <button class="nav-btn" onclick="window.backToDashboard()"
@@ -134,7 +198,7 @@
 
     <div id="toast" class="toast"></div>
 
-    <script type="module" src="parent-app.js?v=1.3.2"></script>
+    <script type="module" src="parent-app.js?v=1.4.0"></script>
 </body>
 
 </html>

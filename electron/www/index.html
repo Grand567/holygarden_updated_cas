@@ -3,14 +3,15 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>Holy Garden English Secondary School - Teacher App</title>
     <meta name="description"
         content="Student record, attendance, and homework management for Holy Garden English Secondary School teachers.">
-    <link rel="stylesheet" href="styles.css?v=1.1.0">
+    <link rel="stylesheet" href="teacher-mobile.css?v=1.1.0" media="only screen and (max-width: 959px)">
+    <link rel="stylesheet" href="teacher-desktop.css?v=1.1.0" media="only screen and (min-width: 960px), print">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#4f46e5">
     <link rel="apple-touch-icon" href="192.png">
@@ -33,13 +34,68 @@
     <!-- CAS Configuration -->
     <script src="cas-config.js"></script>
 
+    <script>
+        window.addEventListener('error', function(e) {
+            var errDiv = document.createElement('div');
+            errDiv.style.position = 'fixed';
+            errDiv.style.inset = '0';
+            errDiv.style.background = '#fee2e2';
+            errDiv.style.color = '#991b1b';
+            errDiv.style.padding = '2rem';
+            errDiv.style.zIndex = '999999';
+            errDiv.style.fontFamily = 'monospace';
+            errDiv.style.overflow = 'auto';
+            errDiv.innerHTML = '<h2>🚨 Critical JavaScript Error</h2>' +
+                               '<p><b>Message:</b> ' + e.message + '</p>' +
+                               '<p><b>File:</b> ' + e.filename + ' (Line: ' + e.lineno + ', Col: ' + e.colno + ')</p>' +
+                               '<pre style="background:#fff; padding:1rem; border:1px solid #fca5a5; border-radius:8px; white-space:pre-wrap;">' + (e.error && e.error.stack || 'No stack trace available') + '</pre>' +
+                               '<button onclick="location.reload()" style="margin-top:1rem; padding:0.5rem 1rem; background:#991b1b; color:#fff; border:none; border-radius:4px; cursor:pointer;">Reload Page</button>';
+            document.body.appendChild(errDiv);
+            var s = document.getElementById('splash-screen');
+            if (s) s.style.display = 'none';
+        });
+        window.addEventListener('unhandledrejection', function(e) {
+            console.error('Unhandled Promise Rejection:', e.reason);
+            var s = document.getElementById('splash-screen');
+            if (s) s.style.display = 'none';
+        });
+        setTimeout(function() {
+            var s = document.getElementById('splash-screen');
+            if (s) {
+                s.classList.add('hidden');
+                s.style.opacity = '0';
+                s.style.pointerEvents = 'none';
+                setTimeout(function() { try { s.remove(); } catch(e) {} }, 300);
+            }
+        }, 2500);
+    </script>
+    <link rel="stylesheet" href="cinematic-splash.css">
+    <script type="module" src="brand-injector.js"></script>
 </head>
 
 <body>
     <!-- Splash Screen -->
     <div id="splash-screen" class="splash-screen">
-        <img src="512.png" alt="School Logo" class="splash-logo">
-        <div class="spinner"></div>
+        <div class="splash-aurora"></div>
+        <div class="splash-shockwave"></div>
+        <div class="splash-stage">
+            <div class="splash-orbit-outer"></div>
+            <div class="splash-orbit-inner"></div>
+            <div class="splash-logo-box">
+                <img src="512.png" class="splash-logo-img" alt="Holy Garden School Seal">
+                <div class="splash-sheen"></div>
+            </div>
+        </div>
+        <div class="splash-brand">
+            <div class="splash-title">HOLY GARDEN</div>
+            <div class="splash-sub">ENGLISH SECONDARY SCHOOL</div>
+            <div class="splash-divider"></div>
+            <div class="splash-motto">"Education is the bulwark of the nation"</div>
+        </div>
+        <div class="splash-loader">
+            <div class="splash-loader-bar"></div>
+        </div>
+        <div class="splash-status-text">INITIALIZING SECURE EMIS...</div>
     </div>
 
     <div id="app">
@@ -51,6 +107,10 @@
                     <h1 id="view-title" style="font-size:1.25rem">Teacher App</h1>
                 </div>
                 <div id="user-info" style="display:flex; gap:0.5rem; align-items:center;">
+                    <button class="btn btn-ghost btn-icon" onclick="window.openTeacherNotificationsFeed()" title="Notifications" style="color:var(--text-main); padding: 0; width: 36px; height: 36px; background: #f1f5f9; border-radius: 50%; position:relative;">
+                        <i data-lucide="bell" style="width: 18px; height: 18px;"></i>
+                        <span id="teacher-notif-badge" style="display:none; position:absolute; top:6px; right:6px; width:8px; height:8px; background:#ef4444; border-radius:50%; box-shadow:0 0 0 2px white;"></span>
+                    </button>
                     <button class="btn btn-ghost btn-icon" onclick="window.openChangePasswordModal()" title="Change Password" style="color:var(--primary); padding: 0; width: 36px; height: 36px; background: var(--primary-light); border-radius: 50%;">
                         <i data-lucide="key-round" style="width: 18px; height: 18px;"></i>
                     </button>
@@ -61,10 +121,9 @@
             </div>
         </header>
 
-
         <!-- Dynamic Content Area -->
         <main id="main-content" class="container">
-            <!-- Content injected by app.js -->
+            <!-- Content injected by app-core.js -->
         </main>
 
         <!-- Bottom Navigation -->
@@ -85,6 +144,37 @@
                 <i data-lucide="flask-conical" class="nav-icon"></i>
                 <span>Practical</span>
             </a>
+            <a href="#" class="nav-item nav-item-desktop-only" data-view="students" id="nav-students">
+                <i data-lucide="users" class="nav-icon"></i>
+                <span>Students</span>
+            </a>
+            <a href="#" class="nav-item nav-item-desktop-only" data-view="performance" id="nav-performance">
+                <i data-lucide="bar-chart-3" class="nav-icon"></i>
+                <span>Marks</span>
+            </a>
+            <a href="#" class="nav-item nav-item-desktop-only" data-view="routine" id="nav-routine">
+                <i data-lucide="calendar" class="nav-icon"></i>
+                <span>Routine</span>
+            </a>
+            <a href="#" class="nav-item nav-item-desktop-only" data-view="leave" id="nav-leave">
+                <div class="nav-icon-wrap" style="position:relative">
+                    <i data-lucide="file-text" class="nav-icon"></i>
+                    <span id="badge-leave" class="badge-notify" style="display:none;"></span>
+                </div>
+                <span>Leave</span>
+            </a>
+            <a href="#" class="nav-item nav-item-desktop-only" data-view="lessonPlan" id="nav-lessonPlan">
+                <i data-lucide="book-open-check" class="nav-icon"></i>
+                <span>Lesson Plan</span>
+            </a>
+            <a href="#" class="nav-item nav-item-desktop-only" data-view="portfolios" id="nav-portfolios">
+                <i data-lucide="folder-open" class="nav-icon"></i>
+                <span>Portfolios</span>
+            </a>
+            <a href="#" class="nav-item nav-item-desktop-only" data-view="cas" id="nav-cas">
+                <i data-lucide="award" class="nav-icon"></i>
+                <span>CAS</span>
+            </a>
             <a href="#" class="nav-item" data-view="messages" id="nav-messages">
                 <div class="nav-icon-wrap" style="position:relative">
                     <i data-lucide="message-square" class="nav-icon"></i>
@@ -92,7 +182,7 @@
                 </div>
                 <span>Messages</span>
             </a>
-            <a href="#" class="nav-item" data-view="more" id="nav-more">
+            <a href="#" class="nav-item nav-item-more-only" data-view="more" id="nav-more">
                 <div class="nav-icon-wrap" style="position:relative">
                     <i data-lucide="more-horizontal" class="nav-icon"></i>
                     <span id="badge-more" class="badge-notify"></span>
@@ -114,15 +204,17 @@
     <div id="toast" class="toast"></div>
 
     <!-- App Logic (core first, then views) -->
-    <script type="module" src="app-core.js"></script>
-    <script type="module" src="app-views.js"></script>
+    <script type="module" src="app-core.js?v=1.4.0"></script>
+    <script type="module" src="app-views.js?v=1.4.0"></script>
+    <script type="module" src="ai-report.js"></script>
+    <script src="nepali-calendar.js"></script>
+    <script type="module" src="portfolio-core.js"></script>
+    <script src="subject-cas-evaluator.js?v=2"></script>
 
-    <!-- Register Service Worker for PWA / Android Installability -->
+    <!-- Register Service Worker for PWA / Web Deployments -->
     <script>
         (async function() {
-            // Simplified Service Worker registration. 
-            // Version checking and cache nuking is now handled by shared.js during startup.
-            if ('serviceWorker' in navigator) {
+            if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
                 let refreshing = false;
                 navigator.serviceWorker.addEventListener('controllerchange', () => {
                     if (!refreshing) {

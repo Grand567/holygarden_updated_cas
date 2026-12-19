@@ -1,0 +1,106 @@
+// Holy Garden EMIS — Authenticated ZhipuAI / GLM Proxy Edge Function
+// Keeps GLM_API_KEY strictly server-side (never shipped in Web/APK/EXE client bundles).
+//
+// Required Supabase Secrets:
+//   GLM_API_KEY               (ZhipuAI / BigModel API key — set via `supabase secrets set GLM_API_KEY=...`)
+//   SUPABASE_URL              (auto-provided)
+//   SUPABASE_SERVICE_ROLE_KEY (auto-provided)
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const ALLOWED_ENDPOINTS = new Set([
+  "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+  "https://api.z.ai/api/openai/v1/chat/completions",
+]);
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  try {
+    const authHeader = req.headers.get("Authorization") || "";
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    if (!token) {
+      return new Response(JSON.stringify({ error: "Missing authorization token." }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    const { data: userData, error: userErr } = await adminClient.auth.getUser(token);
+    if (userErr || !userData?.user) {
+      return new Response(JSON.stringify({ error: "Invalid or expired session." }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { data: profile } = await adminClient
+      .from("profiles")
+      .select("role")
+      .eq("id", userData.user.id)
+      .maybeSingle();
+
+    const role = String(profile?.role || "").toLowerCase();
+    if (!["admin", "teacher"].includes(role)) {
+      return new Response(JSON.stringify({ error: "Forbidden: Teacher or Admin role required." }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const glmApiKey = (Deno.env.get("GLM_API_KEY") || "").trim();
+    if (!glmApiKey) {
+      return new Response(JSON.stringify({ error: "GLM_API_KEY secret is not configured on the server." }), {
+        status: 503,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const body = await req.json();
+    const endpoint = ALLOWED_ENDPOINTS.has(body?.endpoint)
+      ? body.endpoint
+      : "https://open.bigmodel.cn/api/paas/v4/chat/completions";
+
+    const upstreamPayload: Record<string, unknown> = {
+      model: String(body?.model || "glm-4-flash"),
+      messages: Array.isArray(body?.messages) ? body.messages : [],
+    };
+    if (typeof body?.temperature === "number") upstreamPayload.temperature = body.temperature;
+    if (typeof body?.max_tokens === "number") upstreamPayload.max_tokens = body.max_tokens;
+    if (body?.response_format) upstreamPayload.response_format = body.response_format;
+
+    const upstreamRes = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${glmApiKey}`,
+      },
+      body: JSON.stringify(upstreamPayload),
+    });
+
+    const text = await upstreamRes.text();
+    return new Response(text, {
+      status: upstreamRes.status,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  } catch (err) {
+    return new Response(JSON.stringify({ error: String((err as Error)?.message || err) }), {
+      status: 500,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+});

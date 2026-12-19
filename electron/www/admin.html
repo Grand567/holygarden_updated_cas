@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
@@ -12,7 +12,7 @@
         content="Admin dashboard for Holy Garden English Secondary School attendance, marks, and teacher management.">
     <!-- Responsive Separate Stylesheets for Desktop vs Mobile -->
     <link rel="stylesheet" href="admin-mobile.css?v=1.2.0" media="only screen and (max-width: 959px)">
-    <link rel="stylesheet" href="admin-desktop.css?v=1.2.0" media="only screen and (min-width: 960px)">
+    <link rel="stylesheet" href="admin-desktop.css?v=1.2.0" media="only screen and (min-width: 960px), print">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#4f46e5">
     <!-- Google Fonts -->
@@ -29,16 +29,73 @@
     <link href="./nepali.datepicker.v3.0.0.min.css" rel="stylesheet" type="text/css"/>
     <script src="./nepali.datepicker.v3.0.0.min.js" type="text/javascript"></script>
     <script>
-        // Version management and cache cleaning is now handled centrally in shared.js via validateSession()
+        window.addEventListener('error', function(e) {
+            console.error('Critical Admin JS Error:', e);
+            var errDiv = document.createElement('div');
+            errDiv.style.position = 'fixed';
+            errDiv.style.inset = '0';
+            errDiv.style.background = '#fee2e2';
+            errDiv.style.color = '#991b1b';
+            errDiv.style.padding = '2rem';
+            errDiv.style.zIndex = '999999';
+            errDiv.style.fontFamily = 'monospace';
+            errDiv.style.overflow = 'auto';
+            errDiv.innerHTML = '<h2>🚨 Critical JavaScript Error</h2>' +
+                               '<p><b>Message:</b> ' + e.message + '</p>' +
+                               '<p><b>File:</b> ' + e.filename + ' (Line: ' + e.lineno + ', Col: ' + e.colno + ')</p>' +
+                               '<pre style="background:#fff; padding:1rem; border:1px solid #fca5a5; border-radius:8px; white-space:pre-wrap;">' + (e.error && e.error.stack || 'No stack trace available') + '</pre>' +
+                               '<button onclick="location.reload()" style="margin-top:1rem; padding:0.5rem 1rem; background:#991b1b; color:#fff; border:none; border-radius:4px; cursor:pointer;">Reload Page</button>';
+            document.body.appendChild(errDiv);
+            var s = document.getElementById('splash-screen');
+            if (s) s.style.display = 'none';
+        });
+        window.addEventListener('unhandledrejection', function(e) {
+            console.error('Unhandled Promise Rejection:', e.reason);
+            var s = document.getElementById('splash-screen');
+            if (s) s.style.display = 'none';
+        });
+        // Automatic guaranteed fallback to hide splash screen
+        setTimeout(function() {
+            var s = document.getElementById('splash-screen');
+            if (s) {
+                s.classList.add('hidden');
+                s.style.opacity = '0';
+                s.style.pointerEvents = 'none';
+                setTimeout(function() { try { s.remove(); } catch(e) {} }, 300);
+            }
+        }, 2500);
     </script>
-    <!-- CAS Configuration -->
+    <!-- CAS Configuration & Portfolios -->
     <script src="cas-config.js"></script>
+    <script src="nepali-calendar.js"></script>
+    <script type="module" src="portfolio-core.js"></script>
+    <script src="subject-cas-evaluator.js?v=2"></script>
+    <link rel="stylesheet" href="cinematic-splash.css">
 </head>
 
 <body>
     <!-- Splash Screen -->
     <div id="splash-screen" class="splash-screen">
-        <div class="spinner"></div>
+        <div class="splash-aurora"></div>
+        <div class="splash-shockwave"></div>
+        <div class="splash-stage">
+            <div class="splash-orbit-outer"></div>
+            <div class="splash-orbit-inner"></div>
+            <div class="splash-logo-box">
+                <img src="512.png" class="splash-logo-img" alt="Holy Garden School Seal">
+                <div class="splash-sheen"></div>
+            </div>
+        </div>
+        <div class="splash-brand">
+            <div class="splash-title">HOLY GARDEN</div>
+            <div class="splash-sub">ENGLISH SECONDARY SCHOOL</div>
+            <div class="splash-divider"></div>
+            <div class="splash-motto">"Education is the bulwark of the nation"</div>
+        </div>
+        <div class="splash-loader">
+            <div class="splash-loader-bar"></div>
+        </div>
+        <div class="splash-status-text">INITIALIZING SECURE EMIS...</div>
     </div>
 
     <div id="app">
@@ -63,10 +120,31 @@
                 <div id="dashboard-content"></div>
             </div>
 
+            <!-- TEACHERS TAB WITH INTEGRATED WEEKEND TESTS -->
             <div id="tab-teachers" class="tab-content">
-                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
-                    <h2 style="margin:0">Teachers</h2>
-                    <div style="display:flex; gap:0.5rem;">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
+                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
+                    <div>
+                        <h2 style="margin:0">Teachers</h2>
+                        <p style="color:var(--text-muted); font-size:0.82rem; margin:0.2rem 0 0 0;">Manage teaching staff, extra class routines &amp; weekend tests</p>
+                    </div>
+                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                        <button id="btn-subtab-teachers" class="btn btn-sm btn-primary" onclick="window.switchTeacherSubTab('roster')">
+                            <i data-lucide="users" style="width:14px; height:14px; margin-right:4px;"></i> Roster
+                        </button>
+                        <button id="btn-subtab-ec-routine" class="btn btn-sm btn-secondary" onclick="window.switchTeacherSubTab('routine')">
+                            <i data-lucide="calendar-clock" style="width:14px; height:14px; margin-right:4px;"></i> Extra Class Routine
+                        </button>
+                        <button id="btn-subtab-weekend-tests" class="btn btn-sm btn-secondary" onclick="window.switchTeacherSubTab('tests')">
+                            <i data-lucide="file-question" style="width:14px; height:14px; margin-right:4px;"></i> Weekend Tests
+                        </button>
+                    </div>
+                </div>
+
+                <div id="subview-teacher-roster">
+                    <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-bottom:0.75rem;">
                         <button class="btn btn-secondary btn-sm" onclick="window.exportTeachers()" style="background:#e0e7ff; color:var(--primary);">
                             <i data-lucide="download" style="width:14px; height:14px;"></i> Export
                         </button>
@@ -74,16 +152,109 @@
                             <i data-lucide="user-plus" style="width:14px; height:14px;"></i> Add Teacher
                         </button>
                     </div>
+                    <div class="search-wrap" style="margin-bottom: 1rem;">
+                        <i data-lucide="search" class="search-icon"></i>
+                        <input type="text" id="teacher-search" class="search-input" placeholder="Search by name..." oninput="window.renderTeachers()">
+                    </div>
+                    <div id="teachers-list"></div>
                 </div>
-                <div class="search-wrap" style="margin-bottom: 1rem;">
-                    <i data-lucide="search" class="search-icon"></i>
-                    <input type="text" id="teacher-search" class="search-input" placeholder="Search by name..." oninput="window.renderTeachers()">
+
+                <div id="subview-teacher-ec-routine" style="display:none;">
+                    <div class="card" style="padding:1rem; margin-bottom:1rem;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+                            <h3 style="margin:0; font-size:1rem;">Extra Class Weekly Routine</h3>
+                            <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                                <button class="btn btn-secondary btn-sm" onclick="window.openExtraClassAnalyticsModal()">
+                                    <i data-lucide="bar-chart-2" style="width:14px; height:14px; margin-right:4px;"></i> Analytics
+                                </button>
+                                <button class="btn btn-secondary btn-sm" onclick="window.copySundayToAllWeek()">
+                                    <i data-lucide="copy" style="width:14px; height:14px; margin-right:4px;"></i> Copy Sunday
+                                </button>
+                                <button class="btn btn-primary btn-sm" onclick="window.saveAdminExtraClassRoutine()">
+                                    <i data-lucide="save" style="width:14px; height:14px; margin-right:4px;"></i> Save Routine
+                                </button>
+                            </div>
+                        </div>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:0.65rem; margin-bottom:0.75rem;">
+                            <div class="form-group" style="margin:0;">
+                                <label class="form-label">Class</label>
+                                <select id="admin-ec-routine-class" class="form-input" onchange="window.loadAndRenderExtraClassRoutine(this.value)"></select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label class="form-label">Shift</label>
+                                <select id="admin-ec-routine-shift" class="form-input" onchange="window.onExtraClassShiftChange(this.value)">
+                                    <option value="Morning">Morning</option>
+                                    <option value="Evening">Evening</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label class="form-label">Start Time</label>
+                                <input type="text" id="admin-ec-base-start" class="form-input" value="06:30 AM" onchange="window.recalcRoutinePeriodSlots()">
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label class="form-label">Duration (mins)</label>
+                                <select id="admin-ec-period-duration" class="form-input" onchange="window.recalcRoutinePeriodSlots()">
+                                    <option value="40">40 min</option>
+                                    <option value="45" selected>45 min</option>
+                                    <option value="60">60 min</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label class="form-label">Periods</label>
+                                <div style="display:flex; gap:0.25rem; align-items:center;">
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="window.removeRoutinePeriodColumn()">-</button>
+                                    <input type="text" id="admin-ec-periods-count" class="form-input" value="2" readonly style="text-align:center; width:44px; padding:0.35rem;">
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="window.addRoutinePeriodColumn()">+</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="admin-ec-routine-grid" style="overflow-x:auto;"></div>
+                    </div>
+
+                    <div class="card" style="padding:1rem;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+                            <h3 style="margin:0; font-size:1rem;">Extra Class Cohort Assignments</h3>
+                            <button class="btn btn-primary btn-sm" onclick="window.openAssignExtraClassModal()">
+                                <i data-lucide="plus" style="width:14px; height:14px; margin-right:4px;"></i> Assign Extra Class
+                            </button>
+                        </div>
+                        <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.75rem;">
+                            <select id="admin-ec-class-filter" class="form-input" style="flex:1; min-width:120px;" onchange="window.renderAdminExtraClassesList()">
+                                <option value="All">All Classes</option>
+                            </select>
+                            <select id="admin-ec-teacher-filter" class="form-input" style="flex:1; min-width:120px;" onchange="window.renderAdminExtraClassesList()">
+                                <option value="All">All Teachers</option>
+                            </select>
+                        </div>
+                        <div id="admin-extra-classes-list" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:0.75rem;"></div>
+                    </div>
                 </div>
-                <div id="teachers-list"></div>
+
+                <div id="subview-teacher-tests" style="display:none;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+                        <div style="display:flex; gap:0.5rem; flex:1; flex-wrap:wrap;">
+                            <select id="admin-et-class-filter" class="form-input" style="flex:1; min-width:120px;" onchange="window.renderAdminExtraTestsList()">
+                                <option value="All">All Classes</option>
+                            </select>
+                            <select id="admin-et-type-filter" class="form-input" style="flex:1; min-width:120px;" onchange="window.renderAdminExtraTestsList()">
+                                <option value="All">All Test Types</option>
+                                <option value="Friday Weekly Test">Friday Weekly Test</option>
+                                <option value="Saturday Special Test">Saturday Special Test</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-primary btn-sm" onclick="window.openScheduleTestModal()">
+                            <i data-lucide="plus" style="width:14px; height:14px; margin-right:4px;"></i> Schedule Test
+                        </button>
+                    </div>
+                    <div id="admin-extra-tests-list" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:0.75rem;"></div>
+                </div>
             </div>
 
             <!-- PARENTS TAB -->
             <div id="tab-parents" class="tab-content">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
                 <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
                     <h2 style="margin:0">Parents</h2>
                     <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
@@ -118,9 +289,12 @@
             </div>
 
             <div id="tab-students" class="tab-content">
-                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
                     <h2 style="margin:0">Students</h2>
-                    <div style="display:flex; gap:0.5rem;">
+                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                        <button class="btn btn-primary btn-sm" onclick="window.openAddStudentForm()">
+                            <i data-lucide="plus" style="width:14px; height:14px;"></i> Add Student
+                        </button>
                         <button class="btn btn-secondary btn-sm" onclick="window.exportStudents()" style="background:#e0e7ff; color:var(--primary);">
                             <i data-lucide="download" style="width:14px; height:14px;"></i> Export
                         </button>
@@ -151,7 +325,7 @@
                 <h2>Attendance Records</h2>
                 <div class="form-group">
                     <label class="form-label">Select Date</label>
-                <input type="text" id="att-date" class="form-input nepali-date-picker" onchange="window.loadAttendanceData()" readonly>
+                <input type="text" id="att-date" class="form-input nepali-date-picker" onchange="window.loadAttendanceData()">
             </div>
                 <div class="form-group">
                     <label class="form-label">Filter by Class</label>
@@ -163,9 +337,9 @@
             </div>
 
             <div id="tab-marks" class="tab-content">
-                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
                     <h2 style="margin:0">Student Marks</h2>
-                    <div style="display:flex; gap:0.5rem;">
+                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
                         <button class="btn btn-secondary btn-sm" onclick="window.exportEduScoreAdmin('theory')" style="background:#fce7f3; color:#db2777;" title="Export Theory Marks for EduScore">
                             <i data-lucide="download" style="width:14px; height:14px;"></i> EduScore Theory
                         </button>
@@ -185,6 +359,22 @@
                     <label class="form-label">Select Class</label>
                     <select id="marks-class" class="form-input" onchange="loadMarksData()">
                         <option value="">All Classes</option>
+                        <option value="PG">PG</option>
+                        <option value="Nursery" selected>Nursery</option>
+                        <option value="LKG">LKG</option>
+                        <option value="UKG">UKG</option>
+                        <option value="Grade 1">Grade 1</option>
+                        <option value="Grade 2">Grade 2</option>
+                        <option value="Grade 3">Grade 3</option>
+                        <option value="Grade 4">Grade 4</option>
+                        <option value="Grade 5">Grade 5</option>
+                        <option value="Grade 6">Grade 6</option>
+                        <option value="Grade 7">Grade 7</option>
+                        <option value="Grade 8">Grade 8</option>
+                        <option value="Grade 9">Grade 9</option>
+                        <option value="Grade 10">Grade 10</option>
+                        <option value="Grade 11">Grade 11</option>
+                        <option value="Grade 12">Grade 12</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -204,6 +394,9 @@
 
             <!-- CAS TAB (Class 1-5 Continuous Assessment System) -->
             <div id="tab-cas" class="tab-content">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
                 <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
                     <div>
                         <h2 style="margin:0">CAS (Class 1-5)</h2>
@@ -227,7 +420,7 @@
                             </select>
                         </div>
                     </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.75rem;">
+                    <div class="cas-filter-grid" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.75rem;">
                         <div class="form-group" style="margin:0">
                             <label class="form-label">Term</label>
                             <select id="cas-term" class="form-input" onchange="window.loadCASData()">
@@ -266,6 +459,9 @@
 
             <!-- REPORTS TAB -->
             <div id="tab-reports" class="tab-content">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
                 <h2>Bulk Reports</h2>
                 
                 <div class="card" style="margin-bottom:1.5rem; padding:1.25rem;">
@@ -282,11 +478,11 @@
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:1rem;">
                         <div class="form-group" style="margin:0">
                             <label class="form-label">Start Date</label>
-                            <input type="text" id="report-att-start" class="form-input nepali-date-picker" readonly>
+                            <input type="text" id="report-att-start" class="form-input nepali-date-picker">
                         </div>
                         <div class="form-group" style="margin:0">
                             <label class="form-label">End Date</label>
-                            <input type="text" id="report-att-end" class="form-input nepali-date-picker" readonly>
+                            <input type="text" id="report-att-end" class="form-input nepali-date-picker">
                         </div>
                     </div>
                     <button class="btn btn-primary btn-block" onclick="window.exportAttendanceRangeExcel()">
@@ -334,11 +530,11 @@
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:1rem;">
                         <div class="form-group" style="margin:0">
                             <label class="form-label">Start Date</label>
-                            <input type="text" id="report-hw-start" class="form-input nepali-date-picker" readonly>
+                            <input type="text" id="report-hw-start" class="form-input nepali-date-picker">
                         </div>
                         <div class="form-group" style="margin:0">
                             <label class="form-label">End Date</label>
-                            <input type="text" id="report-hw-end" class="form-input nepali-date-picker" readonly>
+                            <input type="text" id="report-hw-end" class="form-input nepali-date-picker">
                         </div>
                     </div>
                     <button class="btn btn-primary btn-block" onclick="window.exportHomeworkRangeExcel()">
@@ -361,6 +557,9 @@
 
             <!-- NOTICES TAB -->
             <div id="tab-notices" class="tab-content">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
                     <div>
                         <h2 style="margin:0;">Notice Board</h2>
@@ -382,6 +581,9 @@
 
             <!-- MESSAGES TAB -->
             <div id="tab-messages" class="tab-content">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
                 <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
                     <h2 style="margin:0">Send Message</h2>
                 </div>
@@ -441,11 +643,14 @@
             </div>
 
             <div id="tab-activity" class="tab-content">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
                     <h2 style="margin:0">Activity Tracking</h2>
                     <div class="tab-nav-mini" style="display:flex; gap:0.5rem; background:#f1f5f9; padding:0.25rem; border-radius:0.5rem;">
                         <button class="btn btn-sm btn-ghost active" id="btn-teacher-logs" onclick="window.switchActivityView('teacher')">Teachers</button>
-                        <button class="btn btn-sm btn-ghost" id="btn-student-trace" onclick="window.switchActivityView('student')">Student Trace</button>
+                        <button class="btn btn-sm btn-ghost" id="btn-student-trace" onclick="window.switchActivityView('student')">Students</button>
                     </div>
                 </div>
 
@@ -455,7 +660,7 @@
                         <select id="activity-teacher-filter" class="form-input" style="flex:1" onchange="window.loadActivityLog(true, this.value)">
                             <option value="">All Teachers</option>
                         </select>
-                        <input type="text" id="activity-date-filter" class="form-input nepali-date-picker" style="flex:1" onchange="window.loadActivityLog(true)" readonly>
+                        <input type="text" id="activity-date-filter" class="form-input nepali-date-picker" style="flex:1" placeholder="Filter by date (optional)" onchange="window.loadActivityLog(true)">
                     </div>
                     <div id="activity-summary" style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:1rem"></div>
                     <div id="activity-feed"></div>
@@ -465,12 +670,12 @@
                 <div id="view-student-trace" style="display:none;">
                     <div style="display:flex; gap:0.5rem; margin-bottom:1rem; flex-wrap:wrap;">
                         <select id="trace-class-filter" class="form-input" style="flex:1; min-width:100px;" onchange="window.populateTraceStudents()">
-                            <option value="">Class</option>
+                            <option value="">Select Class</option>
                         </select>
                         <select id="trace-student-select" class="form-input" style="flex:2; min-width:150px;" onchange="window.loadStudentTrace()">
                             <option value="">Select Student</option>
                         </select>
-                        <input type="text" id="trace-date-filter" class="form-input nepali-date-picker" style="flex:1; min-width:150px;" onchange="window.loadStudentTrace()" readonly>
+                        <input type="text" id="trace-date-filter" class="form-input nepali-date-picker" style="flex:1; min-width:150px;" placeholder="Filter by date (optional)" onchange="window.loadStudentTrace()">
                     </div>
                     <div id="student-trace-content">
                         <div class="empty-state">
@@ -482,9 +687,20 @@
             </div>
             
             <div id="tab-leave" class="tab-content">
-                <div class="section-header">
-                    <h2>Leave Applications</h2>
-                    <p>Overview of all student leave requests</p>
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
+                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                    <div>
+                        <h2 style="margin:0">Leave Applications</h2>
+                        <p style="margin:0.2rem 0 0;">Overview of all student leave requests</p>
+                    </div>
+                    <select id="admin-leave-status-filter" class="form-input" style="width:auto; min-width:140px;" onchange="window.renderLeaveApps && window.renderLeaveApps()">
+                        <option value="ALL">All Statuses</option>
+                        <option value="Pending">Pending Only</option>
+                        <option value="Approved">Approved</option>
+                        <option value="Rejected">Rejected</option>
+                    </select>
                 </div>
                 <div id="admin-leave-list" style="margin-top:1rem">
                     <p style="text-align:center;padding:2rem;color:var(--text-muted)">Loading applications...</p>
@@ -493,7 +709,10 @@
             
             <!-- PRACTICAL MARKS TAB -->
             <div id="tab-practicalmarks" class="tab-content">
-                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
+                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
                     <h2 style="margin:0">Practical Marks</h2>
                     <div style="display:flex; gap:0.5rem;">
                         <button class="btn btn-primary btn-sm" onclick="window.adminExportEduScore()">
@@ -518,6 +737,100 @@
                 </div>
                 <div id="practicalmarks-table-wrap"></div>
             </div>
+
+            <!-- LESSON PLANS TAB -->
+            <div id="tab-lessonplans" class="tab-content">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
+                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
+                    <div>
+                        <h2 style="margin:0">Teacher Lesson Plans</h2>
+                        <p style="margin:0.25rem 0 0; font-size:0.8rem; color:var(--text-muted);">Curriculum tracking and daily lesson monitoring</p>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom:1rem;">
+                    <label class="form-label">Filter by Class</label>
+                    <select id="admin-lp-class-filter" class="form-input" onchange="window.renderAdminLessonPlans()">
+                        <option value="">All Classes</option>
+                    </select>
+                </div>
+                <div id="admin-lessonplans-list"></div>
+            </div>
+
+            <!-- COMPLAINTS TAB -->
+            <div id="tab-complaints" class="tab-content">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
+                <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                    <div>
+                        <h2 style="margin:0">Parent Complaints & Feedback</h2>
+                        <p style="margin:0.25rem 0 0; font-size:0.8rem; color:var(--text-muted);">Review and resolve incoming parent concerns</p>
+                    </div>
+                    <button class="btn btn-secondary btn-sm" onclick="window.loadAdminComplaints()">
+                        <i data-lucide="refresh-cw" style="width:14px; height:14px;"></i> Refresh
+                    </button>
+                </div>
+                <div id="admin-complaints-list"></div>
+            </div>
+
+            <!-- PORTFOLIOS TAB -->
+            <div id="tab-portfolios" class="tab-content">
+                <button class="btn btn-secondary btn-sm" onclick="window.switchTab('more')" style="margin-bottom:0.75rem;">
+                    <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More Options
+                </button>
+                <div class="section-header" style="margin-bottom:1rem;">
+                    <h2 style="margin:0">Student Portfolios (कार्यसञ्चयिका)</h2>
+                    <p style="margin:0.25rem 0 0; font-size:0.8rem; color:var(--text-muted);">CDC continuous assessment, student health, attendance & best artifacts (PG-5)</p>
+                </div>
+                
+                <div class="tabs" style="margin-bottom: 1rem; border-bottom: 1px solid #e2e8f0; display: flex; gap: 0.5rem; overflow-x: auto;">
+                    <div id="tab-port-health" class="tab active" onclick="window.switchPortfolioTab('health')" style="padding: 0.5rem 0.75rem; cursor: pointer; border-bottom: 2px solid var(--primary); font-weight: 700; color: var(--primary); white-space: nowrap;">Health & Profile</div>
+                    <div id="tab-port-attendance" class="tab" onclick="window.switchPortfolioTab('attendance')" style="padding: 0.5rem 0.75rem; cursor: pointer; font-weight: 500; color: var(--text-muted); white-space: nowrap;">Attendance & Behavior</div>
+                    <div id="tab-port-artifacts" class="tab" onclick="window.switchPortfolioTab('artifacts')" style="padding: 0.5rem 0.75rem; cursor: pointer; font-weight: 500; color: var(--text-muted); white-space: nowrap;">Best Artifacts</div>
+                    <div id="tab-port-summary" class="tab" onclick="window.switchPortfolioTab('summary')" style="padding: 0.5rem 0.75rem; cursor: pointer; font-weight: 500; color: var(--text-muted); white-space: nowrap;">Reports & Feedback</div>
+                </div>
+
+                <div class="card" style="margin-bottom:1rem;">
+                    <div style="display:flex; gap:0.5rem; margin-bottom:0.75rem;">
+                        <select id="port-class" class="form-input" style="flex:1;" onchange="window.onPortfolioClassChange()">
+                            <option value="">-- Class --</option>
+                        </select>
+                        <select id="port-student" class="form-input" style="flex:1;" onchange="window.loadPortfolioData()">
+                            <option value="">-- Student --</option>
+                        </select>
+                    </div>
+                    <div id="port-eval-filters" style="display:none; gap:0.5rem; margin-bottom:0.75rem;">
+                        <select id="port-subject" class="form-input" style="flex:1;" onchange="window.onPortfolioSubjectChange()">
+                            <option value="">-- Subject --</option>
+                        </select>
+                        <select id="port-theme" class="form-input" style="flex:1;" onchange="window.loadPortfolioData()">
+                            <option value="">-- Theme --</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div id="port-content-wrap">
+                    <div style="text-align:center; padding:2rem; color:var(--text-muted); font-size:0.85rem;">
+                        Please select Class and Student to manage their portfolio.
+                    </div>
+                </div>
+            </div>
+
+            <!-- EDUSCORE TAB -->
+            <div id="tab-eduscore" class="tab-content">
+                <div id="eduscore-toolbar">
+                    <button id="eduscore-back-btn" class="btn btn-secondary btn-sm" onclick="window.switchTab('more')">
+                        <i data-lucide="arrow-left" style="width:14px; height:14px; margin-right:4px;"></i> Back to More
+                    </button>
+                    <div class="eduscore-toolbar-title">EduScore EMIS Suite</div>
+                    <button id="eduscore-sync-btn" class="btn btn-primary btn-sm" onclick="window.loadEduScoreSync(event)">
+                        <i data-lucide="refresh-cw" style="width:14px; height:14px; margin-right:4px;"></i> Sync Roster
+                    </button>
+                </div>
+                <iframe id="eduscore-frame" src="eduscore/index.html" allowfullscreen></iframe>
+            </div>
             
             <!-- MORE TAB -->
             <div id="tab-more" class="tab-content">
@@ -526,7 +839,7 @@
                     <p>Manage system settings and additional administrative portals</p>
                 </div>
                 
-                <div class="more-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-top:1rem;">
+                <div class="more-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:1rem; margin-top:1rem;">
                     <!-- Teachers -->
                     <div class="card" onclick="window.switchTab('teachers')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
                         <div style="background:#fef3c7; color:#d97706; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
@@ -574,31 +887,50 @@
                         <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Review student requests</p>
                     </div>
 
-                    <!-- Subjects -->
-                    <div class="card" onclick="window.openSubjectsModal()" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
-                        <div style="background:#f1f5f9; color:#475569; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
-                            <i data-lucide="book-open" style="width:22px; height:22px;"></i>
+                    <!-- Complaints -->
+                    <div class="card" onclick="window.switchTab('complaints')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
+                        <div style="background:#fee2e2; color:#ef4444; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center; position:relative;">
+                            <i data-lucide="message-circle-warning" style="width:22px; height:22px;"></i>
+                            <span id="more-badge-complaints" class="badge-notify" style="top:-2px; right:-2px; display:none;"></span>
                         </div>
-                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">Subjects</h3>
-                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Manage subjects list</p>
+                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">Complaints</h3>
+                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Parent feedback & grievances</p>
                     </div>
 
-                    <!-- Activity -->
-                    <div class="card" onclick="window.switchTab('activity')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
-                        <div style="background:#fae8ff; color:#c084fc; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
-                            <i data-lucide="activity" style="width:22px; height:22px;"></i>
+                    <!-- Lesson Plans -->
+                    <div class="card" onclick="window.switchTab('lessonplans')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
+                        <div style="background:#fef9c3; color:#ca8a04; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
+                            <i data-lucide="book-open-check" style="width:22px; height:22px;"></i>
                         </div>
-                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">Activity Log</h3>
-                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Audit teacher sessions</p>
+                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">Lesson Plans</h3>
+                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Audit teacher curriculum plans</p>
                     </div>
 
-                    <!-- Reports -->
-                    <div class="card" onclick="window.switchTab('reports')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
-                        <div style="background:#e0f2fe; color:#0284c7; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
-                            <i data-lucide="file-spreadsheet" style="width:22px; height:22px;"></i>
+                    <!-- Portfolios -->
+                    <div class="card" onclick="window.switchTab('portfolios')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
+                        <div style="background:#e0f2fe; color:#0369a1; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
+                            <i data-lucide="folder-kanban" style="width:22px; height:22px;"></i>
                         </div>
-                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">Reports</h3>
-                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Excel range exports</p>
+                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">Portfolios</h3>
+                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">CDC Student Portfolios (PG-5)</p>
+                    </div>
+
+                    <!-- CAS System -->
+                    <div class="card" onclick="window.switchTab('cas')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
+                        <div style="background:#ecfdf5; color:#10b981; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
+                            <i data-lucide="award" style="width:22px; height:22px;"></i>
+                        </div>
+                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">CAS (Class 1-5)</h3>
+                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Continuous Assessment</p>
+                    </div>
+
+                    <!-- EduScore Sync -->
+                    <div class="card" onclick="window.switchTab('eduscore')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
+                        <div style="background:#fae8ff; color:#a855f7; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
+                            <i data-lucide="cloud-cog" style="width:22px; height:22px;"></i>
+                        </div>
+                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">EduScore Sync</h3>
+                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Marks & Ledger Suite Sync</p>
                     </div>
 
                     <!-- Practical Marks -->
@@ -610,13 +942,31 @@
                         <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Export EduScore practicals</p>
                     </div>
 
-                    <!-- CAS System -->
-                    <div class="card" onclick="window.switchTab('cas')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
-                        <div style="background:#ecfdf5; color:#10b981; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
-                            <i data-lucide="award" style="width:22px; height:22px;"></i>
+                    <!-- Subjects -->
+                    <div class="card" onclick="window.openSubjectsModal()" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
+                        <div style="background:#f1f5f9; color:#475569; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
+                            <i data-lucide="book-open" style="width:22px; height:22px;"></i>
                         </div>
-                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">CAS (Class 1-5)</h3>
-                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Continuous Assessment</p>
+                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">Subjects</h3>
+                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Manage subjects list</p>
+                    </div>
+
+                    <!-- Reports -->
+                    <div class="card" onclick="window.switchTab('reports')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
+                        <div style="background:#e0f2fe; color:#0284c7; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
+                            <i data-lucide="file-spreadsheet" style="width:22px; height:22px;"></i>
+                        </div>
+                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">Reports</h3>
+                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Excel range exports</p>
+                    </div>
+
+                    <!-- Activity -->
+                    <div class="card" onclick="window.switchTab('activity')" style="padding:1.25rem; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; gap:0.5rem; border:1px solid #e2e8f0; border-radius:16px;">
+                        <div style="background:#fae8ff; color:#c084fc; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;">
+                            <i data-lucide="activity" style="width:22px; height:22px;"></i>
+                        </div>
+                        <h3 style="font-size:0.95rem; font-weight:800; margin:0;">Activity Log</h3>
+                        <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">Audit teacher sessions</p>
                     </div>
                 </div>
 
@@ -672,7 +1022,7 @@
 
     <!-- Admin App Logic -->
     <!-- Admin App Logic -->
-    <script type="module" src="admin-app.js"></script>
+    <script type="module" src="admin-app.js?v=1.4.0"></script>
 
 </body>
 </html>

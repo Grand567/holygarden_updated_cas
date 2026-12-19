@@ -3,11 +3,32 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Login - Holy Garden English Secondary School</title>
+  <script>
+      window.addEventListener('error', function(e) {
+          var errDiv = document.createElement('div');
+          errDiv.style.position = 'fixed';
+          errDiv.style.inset = '0';
+          errDiv.style.background = '#fee2e2';
+          errDiv.style.color = '#991b1b';
+          errDiv.style.padding = '2rem';
+          errDiv.style.zIndex = '999999';
+          errDiv.style.fontFamily = 'monospace';
+          errDiv.style.overflow = 'auto';
+          errDiv.innerHTML = '<h2>🚨 Critical JavaScript Error</h2>' +
+                             '<p><b>Message:</b> ' + e.message + '</p>' +
+                             '<p><b>File:</b> ' + e.filename + ' (Line: ' + e.lineno + ', Col: ' + e.colno + ')</p>' +
+                             '<pre style="background:#fff; padding:1rem; border:1px solid #fca5a5; border-radius:8px; white-space:pre-wrap;">' + (e.error && e.error.stack || 'No stack trace available') + '</pre>' +
+                             '<button onclick="location.reload()" style="margin-top:1rem; padding:0.5rem 1rem; background:#991b1b; color:#fff; border:none; border-radius:4px; cursor:pointer;">Reload Page</button>';
+          document.body.appendChild(errDiv);
+          var s = document.getElementById('splash-screen');
+          if (s) s.style.display = 'none';
+      });
+  </script>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <script src="libs/supabase.umd.js"></script>
   <script src="libs/lucide.min.js"></script>
@@ -77,9 +98,9 @@
     .logo-container img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       border-radius: 50%;
-      transform: scale(1.1);
+      transform: scale(1.0);
     }
 
     .school-name {
@@ -131,11 +152,6 @@
       margin-bottom: 0.75rem;
     }
 
-    .notice-tag {
-      display: none;
-    }
-
-    /* Hidden as per screenshot */
     .notice-title {
       font-size: 1rem;
       font-weight: 800;
@@ -261,67 +277,67 @@
     }
 
     @keyframes shake {
-
-      0%,
-      100% {
-        transform: translateX(0);
-      }
-
-      25% {
-        transform: translateX(-5px);
-      }
-
-      75% {
-        transform: translateX(5px);
-      }
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      75% { transform: translateX(5px); }
     }
 
-    /* Splash Screen Fixes */
-    .splash-screen {
-      position: fixed;
-      inset: 0;
-      background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%);
-      z-index: 9999;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      transition: opacity 0.4s ease-out;
+    .pw-wrap { position: relative; display: flex; align-items: center; }
+    .pw-wrap input { padding-right: 2.75rem; }
+    .pw-toggle {
+      position: absolute; right: 0.75rem; width: auto !important; margin: 0 !important;
+      padding: 0.35rem !important; background: transparent !important; color: #64748b !important;
+      box-shadow: none !important; border: none !important; border-radius: 8px;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .pw-toggle:hover { color: #1e293b !important; background: #e2e8f0 !important; }
+
+    .toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px);
+      background: #0f172a; color: #ffffff; padding: 0.75rem 1.25rem; border-radius: 999px;
+      font-size: 0.85rem; font-weight: 600; box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+      opacity: 0; pointer-events: none; transition: all 0.25s ease; z-index: 10000;
+      max-width: 92vw; text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .forgot-modal {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.7); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center; padding: 1.25rem; z-index: 9999;
+    }
+    .forgot-modal.open { display: flex; }
+    .forgot-box {
+      background: #ffffff; color: #1e293b; border-radius: 24px; width: 100%; max-width: 380px;
+      padding: 1.5rem; box-shadow: 0 20px 40px rgba(0,0,0,0.35);
     }
 
-    .splash-logo {
-      width: 120px;
-      height: 120px;
-      margin-bottom: 2rem;
-      border-radius: 50%;
-      border: 4px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .spinner {
-      width: 40px;
-      height: 40px;
-      border: 3px solid rgba(255, 255, 255, 0.1);
-      border-top: 3px solid white;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-
-    @keyframes spin {
-      from {
-        transform: rotate(0deg);
-      }
-
-      to {
-        transform: rotate(360deg);
-      }
-    }
   </style>
+  <link rel="stylesheet" href="cinematic-splash.css">
+  <script type="module" src="brand-injector.js"></script>
 </head>
 
 <body>
   <div id="splash-screen" class="splash-screen">
-    <img src="512.png" class="splash-logo" alt="Logo">
-    <div class="spinner"></div>
+    <div class="splash-aurora"></div>
+    <div class="splash-shockwave"></div>
+    <div class="splash-stage">
+      <div class="splash-orbit-outer"></div>
+      <div class="splash-orbit-inner"></div>
+      <div class="splash-logo-box">
+        <img src="512.png" class="splash-logo-img" alt="Holy Garden School Seal">
+        <div class="splash-sheen"></div>
+      </div>
+    </div>
+    <div class="splash-brand">
+      <div class="splash-title">HOLY GARDEN</div>
+      <div class="splash-sub">ENGLISH SECONDARY SCHOOL</div>
+      <div class="splash-divider"></div>
+      <div class="splash-motto">"Education is the bulwark of the nation"</div>
+    </div>
+    <div class="splash-loader">
+      <div class="splash-loader-bar"></div>
+    </div>
+    <div class="splash-status-text">INITIALIZING SECURE EMIS...</div>
   </div>
 
   <div class="header">
@@ -355,13 +371,23 @@
         <input id="email" type="email" autocomplete="email" placeholder="you@school.edu" required>
       </div>
       <div class="form-group">
-        <label for="password">Password</label>
-        <input id="password" type="password" autocomplete="current-password"
-          placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" required>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label for="password">Password</label>
+          <a href="#" onclick="window.showForgotPasswordModal(event)" style="font-size:0.75rem; color:#6366f1; font-weight:600; text-decoration:none;">Forgot Password?</a>
+        </div>
+        <div class="pw-wrap">
+          <input id="password" type="password" autocomplete="current-password"
+            placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" required>
+          <button type="button" class="pw-toggle" id="toggle-pw-btn" onclick="window.togglePasswordVisibility()" aria-label="Show or hide password" title="Show/Hide Password">
+            <i data-lucide="eye" style="width:18px; height:18px;"></i>
+          </button>
+        </div>
       </div>
       <button type="submit" id="login-btn">Sign In &rarr;</button>
       <div id="error" class="error-msg" role="alert"></div>
     </form>
+
+
   </div>
 
   <div style="margin-top: 2rem; font-size: 0.75rem; text-align: center; color: rgba(255, 255, 255, 0.6); font-weight: 500; line-height: 1.4;">
@@ -369,72 +395,174 @@
     <strong style="color: white; font-weight: 700;">Rexsh K Suwal</strong>, Computer Engineer
   </div>
 
+  <div id="forgot-modal" class="forgot-modal" role="dialog" aria-modal="true" aria-labelledby="forgot-title">
+    <div class="forgot-box">
+      <h3 id="forgot-title" style="margin:0 0 0.35rem 0; font-size:1.15rem; font-weight:800;">Reset Password</h3>
+      <p style="margin:0 0 1rem 0; font-size:0.82rem; color:#64748b;">Enter your registered school email address to receive a password reset link.</p>
+      <div class="form-group" style="margin-bottom:1rem;">
+        <label for="forgot-email">Email Address</label>
+        <input id="forgot-email" type="email" placeholder="you@school.edu">
+      </div>
+      <div style="display:flex; gap:0.5rem;">
+        <button type="button" id="forgot-cancel-btn" onclick="window.closeForgotPasswordModal()" style="background:#f1f5f9; color:#334155; box-shadow:none;">Cancel</button>
+        <button type="button" id="forgot-send-btn" onclick="window.submitForgotPassword()">Send Reset Link</button>
+      </div>
+    </div>
+  </div>
+  <div id="recovery-modal" class="forgot-modal" role="dialog" aria-modal="true" aria-labelledby="recovery-title">
+    <div class="forgot-box">
+      <h3 id="recovery-title" style="margin:0 0 0.35rem 0; font-size:1.15rem; font-weight:800;">Set New Password</h3>
+      <p style="margin:0 0 1rem 0; font-size:0.82rem; color:#64748b;">Enter a new password for your Holy Garden EMIS account (minimum 6 characters).</p>
+      <div class="form-group" style="margin-bottom:0.75rem;">
+        <label for="recovery-new-password">New Password</label>
+        <input id="recovery-new-password" type="password" placeholder="At least 6 characters" minlength="6" autocomplete="new-password">
+      </div>
+      <div class="form-group" style="margin-bottom:0.75rem;">
+        <label for="recovery-confirm-password">Confirm Password</label>
+        <input id="recovery-confirm-password" type="password" placeholder="Re-enter new password" minlength="6" autocomplete="new-password">
+      </div>
+      <div id="recovery-error" style="display:none; color:#dc2626; font-size:0.82rem; margin-bottom:0.75rem;"></div>
+      <div style="display:flex; gap:0.5rem;">
+        <button type="button" onclick="window.closeRecoveryModal()" style="background:#f1f5f9; color:#334155; box-shadow:none;">Cancel</button>
+        <button type="button" id="recovery-save-btn" onclick="window.submitPasswordRecovery()">Update Password</button>
+      </div>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
   <script type="module">
     import supabase from './supabase.js';
     import { toast, escapeHtml, formatDateLabel } from './shared.js';
-
-
 
     (async () => {
       const splash = document.getElementById('splash-screen');
       const removeSplash = () => {
         if (splash && splash.style.display !== 'none') {
+          splash.classList.add('hidden');
           splash.style.opacity = '0';
-          setTimeout(() => splash.style.display = 'none', 400);
+          splash.style.pointerEvents = 'none';
+          setTimeout(() => { try { splash.remove(); } catch(e) {} }, 300);
         }
       };
 
+      // Safety fallback: guaranteed to hide splash screen after 2.5s
+      setTimeout(removeSplash, 2500);
+
+      const isRecoveryUrl = () => {
+        const hash = window.location.hash || '';
+        const search = window.location.search || '';
+        return hash.includes('type=recovery') || search.includes('type=recovery');
+      };
+
+      let recoveryModeActive = isRecoveryUrl();
+
+      window.openRecoveryModal = function() {
+        recoveryModeActive = true;
+        removeSplash();
+        const modal = document.getElementById('recovery-modal');
+        if (modal) modal.classList.add('open');
+        setTimeout(() => document.getElementById('recovery-new-password')?.focus(), 60);
+      };
+
+      window.closeRecoveryModal = function() {
+        document.getElementById('recovery-modal')?.classList.remove('open');
+      };
+
+      window.submitPasswordRecovery = async function() {
+        const p1 = document.getElementById('recovery-new-password')?.value || '';
+        const p2 = document.getElementById('recovery-confirm-password')?.value || '';
+        const errEl = document.getElementById('recovery-error');
+        const btn = document.getElementById('recovery-save-btn');
+        if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+        if (p1.length < 6) {
+          if (errEl) { errEl.textContent = 'Password must be at least 6 characters.'; errEl.style.display = 'block'; }
+          return;
+        }
+        if (p1 !== p2) {
+          if (errEl) { errEl.textContent = 'Passwords do not match.'; errEl.style.display = 'block'; }
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'Updating...'; }
+        try {
+          const { error } = await supabase.auth.updateUser({ password: p1 });
+          if (error) throw error;
+          recoveryModeActive = false;
+          window.closeRecoveryModal();
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+          toast('Password updated successfully! Please sign in with your new password.');
+          await supabase.auth.signOut().catch(() => {});
+          localStorage.removeItem('userProfile');
+        } catch (err) {
+          if (errEl) { errEl.textContent = err.message || 'Failed to update password.'; errEl.style.display = 'block'; }
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Update Password'; }
+        }
+      };
+
+      supabase.auth.onAuthStateChange((event) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          window.openRecoveryModal();
+        }
+      });
+
       try {
-        // 1. Immediately check for session
+        // 1. Immediately check for active Supabase Auth session
         const { data: { session }, error } = await supabase.auth.getSession();
+
+        if (recoveryModeActive || isRecoveryUrl()) {
+          window.openRecoveryModal();
+          return;
+        }
+
+        if (error || !session) {
+          localStorage.removeItem('userProfile');
+          removeSplash();
+          return;
+        }
 
         let profile = null;
         const cached = localStorage.getItem('userProfile');
         if (cached) {
-          try { profile = JSON.parse(cached); } catch(e) {}
+          try {
+            const parsed = JSON.parse(cached);
+            const cacheFresh = Date.now() - (parsed?._cachedAt || 0) < 900000;
+            if (parsed && parsed.id === session.user.id && cacheFresh) {
+              profile = parsed;
+              if (profile.role) {
+                profile.role = profile.role.toLowerCase();
+              }
+            }
+          } catch(e) {}
         }
 
-        if ((session && !error) || profile) {
-          if (!profile && session) {
-            // Fetch if missing (only once)
-            const { data: pData } = await supabase.from('profiles').select('*').eq('id', session.user.id).single();
-            if (pData) {
-              profile = pData;
-              localStorage.setItem('userProfile', JSON.stringify(pData));
+        if (!profile && session) {
+          const { data: pData } = await supabase.from('profiles').select('*').eq('id', session.user.id).single();
+          if (pData) {
+            profile = pData;
+            if (profile.role) {
+              profile.role = profile.role.toLowerCase();
             }
+            localStorage.setItem('userProfile', JSON.stringify({ ...profile, _cachedAt: Date.now() }));
           }
+        }
 
-          if (profile) {
-            if (window.isDesktopApp && profile.role !== 'accountant' && profile.role !== 'admin') {
-              await supabase.auth.signOut();
-              localStorage.removeItem('userProfile');
-              removeSplash();
-              toast("Desktop app is restricted to Accountant access only.");
-              const errEl = document.getElementById('error');
-              if (errEl) { errEl.textContent = "Desktop app is restricted to Accountant access only."; errEl.style.display = 'block'; }
-              return;
-            }
+        if (session && profile && !recoveryModeActive) {
+          const role = (profile.role || '').toLowerCase();
+          const target = role === 'admin' ? 'admin.html' :
+            (role === 'accountant' || role === 'cashier') ? 'accountant.html' :
+              role === 'parent' ? 'parent.html' : 'index.html';
 
-            const role = profile.role || '';
-            const target = role === 'admin' ? 'admin.html' :
-              role === 'accountant' ? 'accountant.html' :
-                role === 'parent' ? 'parent.html' : 'index.html';
-
-            // IF WE ARE REDIRECTING, DO NOT REMOVE SPLASH
-            // The target page will have its own splash
-            window.location.replace(`${target}?v=${Date.now()}`);
-            return;
-          }
+          window.location.replace(`${target}?v=${Date.now()}`);
+          return;
         }
       } catch (e) {
         console.error("Auth check error:", e);
+        localStorage.removeItem('userProfile');
       }
 
-      // 2. If we reach here, we show the login form
       removeSplash();
-
-      // Safety fallback: if for some reason the splash is still there after 3s, remove it
-      setTimeout(removeSplash, 3000);
     })();
 
     // ===== Lightbox Zoom for Notices =====
@@ -469,6 +597,8 @@
       img.style.transform = 'scale(0.95)';
       img.style.transition = 'transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)';
       img.style.objectFit = 'contain';
+      img.style.cursor = 'zoom-in';
+      img.style.transformOrigin = 'top left';
 
       const closeText = document.createElement('div');
       closeText.textContent = 'Tap anywhere to close';
@@ -482,6 +612,31 @@
       overlay.appendChild(img);
       overlay.appendChild(closeText);
       document.body.appendChild(overlay);
+
+      let isZoomed = false;
+      img.onclick = (e) => {
+        e.stopPropagation();
+        isZoomed = !isZoomed;
+        if (isZoomed) {
+          img.style.maxHeight = 'none';
+          img.style.maxWidth = 'none';
+          img.style.width = '250vw';
+          img.style.cursor = 'zoom-out';
+          overlay.style.overflow = 'auto';
+          overlay.style.alignItems = 'flex-start';
+          overlay.style.justifyContent = 'flex-start';
+          closeText.style.display = 'none';
+        } else {
+          img.style.maxHeight = '80vh';
+          img.style.maxWidth = '100%';
+          img.style.width = 'auto';
+          img.style.cursor = 'zoom-in';
+          overlay.style.overflow = 'hidden';
+          overlay.style.alignItems = 'center';
+          overlay.style.justifyContent = 'center';
+          closeText.style.display = 'block';
+        }
+      };
       
       requestAnimationFrame(() => {
         overlay.style.opacity = '1';
@@ -511,13 +666,11 @@
       try {
         let result = await supabase
           .from('notices')
-          // Egress Optimization: fetch image_url (Storage URL) NOT image (base64 = huge egress)
           .select('id, title, body, image_url, created_at')
           .eq('is_active', true)
           .order('created_at', { ascending: false })
           .limit(3);
 
-        // Fallback if schema hasn't been updated yet
         if (result.error && result.error.message && (result.error.message.includes('image_url') || result.error.message.includes('image'))) {
           console.warn('image_url column missing. Falling back to body-only notices fetch.');
           result = await supabase
@@ -538,22 +691,28 @@
         container.innerHTML = data.map(n => {
           const dateStr = formatDateLabel(n.created_at.split('T')[0]);
           const parsed = parseNoticeBody(n.body);
-          // Use image_url (Storage URL) first, fall back to parsed.image (legacy base64 in body JSON)
-          const displayImage = n.image_url || parsed.image || null;
+          const rawImage = n.image_url || parsed.image || null;
+          const displayImage = (rawImage && /^(https?:\/\/|data:image\/|\.?\/)/i.test(String(rawImage).trim()))
+            ? String(rawImage).trim()
+            : null;
           return `
             <div class="notice-card">
               <div class="notice-title">${escapeHtml(n.title)}</div>
               ${parsed.text ? `<div class="notice-body">${escapeHtml(parsed.text)}</div>` : ''}
-              ${displayImage ? `<div style="margin-top:0.75rem; margin-bottom:0.75rem; max-width: 100%; border-radius: 12px; overflow:hidden; border:1px solid rgba(255,255,255,0.15); cursor: pointer;" onclick="window.viewNoticeImage('${displayImage}')"><img src="${displayImage}" style="width:100%; max-height: 250px; object-fit: cover; display:block;"></div>` : ''}
+              ${displayImage ? `<div style="margin-top:0.75rem; margin-bottom:0.75rem; max-width: 100%; border-radius: 12px; overflow:hidden; border:1px solid rgba(255,255,255,0.15); cursor: pointer;" data-img-src="${escapeHtml(displayImage)}" onclick="window.viewNoticeImage(this.dataset.imgSrc)"><img src="${escapeHtml(displayImage)}" style="width:100%; max-height: 250px; object-fit: cover; display:block;"></div>` : ''}
               <div class="notice-date"><i data-lucide="calendar" style="width:12px; height:12px;"></i>${dateStr}</div>
             </div>
           `;
         }).join('');
 
         if (window.lucide) lucide.createIcons();
-      } catch (err) { console.error('Notice load failed:', err); }
+      } catch (err) {
+        console.error('Notice load failed:', err);
+        if (container) {
+          container.innerHTML = `<div style="background:rgba(255,255,255,0.05); border:1px dashed rgba(255,255,255,0.2); border-radius:18px; padding:1.5rem; text-align:center; color:rgba(255,255,255,0.5);"><p style="font-size:0.8rem;">Unable to load announcements right now. Please check your connection.</p></div>`;
+        }
+      }
     }
-
 
     loadNotices();
 
@@ -576,19 +735,35 @@
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
 
-        const { data: profile, error: pErr } = await supabase
+        let { data: profile, error: pErr } = await supabase
           .from('profiles').select('*').eq('id', data.user.id).single();
 
-        if (pErr) throw new Error('Profile setup incomplete.');
+        if (pErr || !profile) {
+          const userEmail = (data.user.email || '').toLowerCase();
+          const defaultRole = (data.user.app_metadata && data.user.app_metadata.role) || (data.user.user_metadata && data.user.user_metadata.role) || 'parent';
+          const { data: newProfile, error: insertErr } = await supabase
+            .from('profiles')
+            .insert({ id: data.user.id, full_name: data.user.user_metadata?.full_name || userEmail.split('@')[0], role: defaultRole })
+            .select('*')
+            .single();
+          if (insertErr || !newProfile) {
+            throw new Error('Profile setup incomplete. Please contact your system administrator.');
+          }
+          profile = newProfile;
+        }
 
-        // Desktop app restriction removed to allow parents and teachers to login.
+        if (profile && profile.role) {
+          profile.role = profile.role.toLowerCase();
+        }
 
         localStorage.setItem('userProfile', JSON.stringify({...profile, _cachedAt: Date.now()}));
         const ts = Date.now();
-        const target = (profile.role === 'admin') ? 'admin.html' :
-          (profile.role === 'accountant') ? 'accountant.html' :
-            (profile.role === 'parent') ? 'parent.html' : 'index.html';
+        const role = (profile.role || '').toLowerCase();
+        const target = (role === 'admin') ? 'admin.html' :
+          (role === 'accountant' || role === 'cashier') ? 'accountant.html' :
+            (role === 'parent') ? 'parent.html' : 'index.html';
 
+        await new Promise(r => setTimeout(r, 150));
         window.location.replace(`${target}?v=${ts}`);
 
       } catch (err) {
@@ -598,4 +773,52 @@
         btn.disabled = false;
       }
     });
+
+    window.togglePasswordVisibility = function() {
+      const inp = document.getElementById('password');
+      const btn = document.getElementById('toggle-pw-btn');
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      if (btn) {
+        btn.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}" style="width:18px; height:18px;"></i>`;
+        if (window.lucide) window.lucide.createIcons();
+      }
+    };
+
+    window.showForgotPasswordModal = function(event) {
+      if (event) event.preventDefault();
+      const modal = document.getElementById('forgot-modal');
+      const emailEl = document.getElementById('forgot-email');
+      if (emailEl) emailEl.value = document.getElementById('email')?.value.trim() || '';
+      if (modal) modal.classList.add('open');
+      setTimeout(() => emailEl?.focus(), 60);
+    };
+
+    window.closeForgotPasswordModal = function() {
+      document.getElementById('forgot-modal')?.classList.remove('open');
+    };
+
+    window.submitForgotPassword = async function() {
+      const email = document.getElementById('forgot-email')?.value.trim() || '';
+      if (!email) { toast('Please enter your registered email address.'); return; }
+      const btn = document.getElementById('forgot-send-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
+      try {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin + '/login.html'
+        });
+        if (error) throw error;
+        window.closeForgotPasswordModal();
+        toast('Password reset link sent! Please check your email inbox/spam folder.');
+      } catch (err) {
+        toast('Failed to send reset link: ' + err.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Send Reset Link'; }
+      }
+    };
+
+
   </script>
+</body>
+</html>

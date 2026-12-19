@@ -163,6 +163,7 @@ main.container::-webkit-scrollbar-thumb:hover,
 /* ========== Sidebar Navigation ========== */
 .bottom-nav {
     position: fixed;
+    display: flex;
     left: 0;
     top: 0;
     bottom: 0;
@@ -543,7 +544,7 @@ select.form-input { cursor: pointer; }
     inset: 0;
     background: rgba(15,23,42,0.5);
     backdrop-filter: blur(4px);
-    z-index: 2000;
+    z-index: 20000 !important;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -573,6 +574,10 @@ select.form-input { cursor: pointer; }
 .modal-box.modal-wide {
     max-width: 900px; /* Wide forms */
 }
+.modal-overlay.open .modal-box {
+    transform: scale(1);
+    opacity: 1;
+}
 
 .modal-close-btn {
     position: absolute;
@@ -594,10 +599,6 @@ select.form-input { cursor: pointer; }
     background: var(--border);
     color: var(--text-main);
 }
-.modal-overlay.open .modal-box {
-    transform: scale(1);
-    opacity: 1;
-}
 .modal-handle {
     width: 40px; height: 4px;
     background: var(--border);
@@ -618,7 +619,7 @@ select.form-input { cursor: pointer; }
     padding: 0.85rem 1.25rem;
     border-radius: 0.75rem;
     font-size: 0.875rem;
-    z-index: 3000;
+    z-index: 30000 !important;
     opacity: 0;
     transition: all 0.3s;
     white-space: normal;
@@ -662,6 +663,11 @@ select.form-input { cursor: pointer; }
     align-items: center;
     justify-content: center;
     transition: opacity 0.4s ease-out, visibility 0.4s;
+}
+.splash-screen.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
 }
 .spinner {
     width: 40px;
@@ -789,7 +795,23 @@ select.form-input { cursor: pointer; }
     background-color: white !important;
 }
 .ndp-container {
-    z-index: 10000 !important;
+    z-index: 999999 !important;
+}
+
+/* ========== Clean Inputs Utility ========== */
+.no-arrow,
+select.no-arrow,
+input.no-arrow {
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    background-image: none !important;
+    padding-right: 0.75rem !important;
+}
+input.no-arrow::-webkit-calendar-picker-indicator,
+input.no-arrow::-webkit-list-button {
+    display: none !important;
+    -webkit-appearance: none !important;
 }
 
 /* Print styles */
@@ -802,4 +824,89 @@ select.form-input { cursor: pointer; }
         overflow: visible;
         padding: 0 !important;
     }
+}
+
+
+/* Fullscreen EduScore Mode (Desktop & Wide Screen) */
+body.fullscreen-active {
+    overflow: hidden !important;
+}
+body.fullscreen-active .sidebar,
+body.fullscreen-active .bottom-nav,
+body.fullscreen-active .header {
+    display: none !important;
+}
+body.fullscreen-active #main-content {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    background: #0f172a !important;
+    z-index: 1000 !important;
+}
+body.fullscreen-active #tab-eduscore {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    background: #0f172a !important;
+    z-index: 2000 !important;
+}
+body.fullscreen-active #eduscore-toolbar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 0.75rem !important;
+    padding: 0.55rem 1rem !important;
+    background: #0f172a !important;
+    border-bottom: 1px solid rgba(255,255,255,0.12) !important;
+    flex-shrink: 0 !important;
+    z-index: 2005 !important;
+}
+body.fullscreen-active #eduscore-toolbar .eduscore-toolbar-title {
+    color: #f8fafc !important;
+    font-weight: 800 !important;
+    font-size: 0.9rem !important;
+    letter-spacing: 0.02em !important;
+}
+body.fullscreen-active #eduscore-frame {
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    width: 100% !important;
+    flex: 1 1 auto !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    display: block !important;
+}
+body.fullscreen-active #eduscore-back-btn,
+body.fullscreen-active #eduscore-sync-btn {
+    position: static !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: auto !important;
+    padding: 6px 14px !important;
+    border-radius: 999px !important;
+    font-weight: 700 !important;
+    font-size: 0.8rem !important;
+    cursor: pointer !important;
 }

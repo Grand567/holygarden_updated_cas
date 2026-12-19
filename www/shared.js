@@ -1,4 +1,5 @@
 import v1 from "./supabase.js";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
 // Deterministic RFC4122 v4-compatible UUID generator for CAS outcome codes and metadata
 export function generateCASUUID(str) {
@@ -79,7 +80,7 @@ if (typeof window !== "undefined") {
 export const CLASS_OPTIONS = ["PG", "Nursery", "LKG", "UKG", "Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"];
 export const TERMS = ["First Mid Term", "First Term", "Second Mid Term", "Second Term", "Third Mid Term", "Final Term"];
 export const SUBJECT_COLORS = ["#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899"];
-export const DEFAULT_SUBJECTS = ["Math", "English", "Science", "Nepali", "Social", "Computer", "G.K.", "Drawing", "Health"];
+export const DEFAULT_SUBJECTS = ["Math", "English", "Science", "Nepali", "Social", "Mero Serofero", "Computer", "G.K.", "Drawing", "Health", "Local Subject"];
 export const CACHE_DURATION = 300000;
 export const TERM_DATE_MAP = {
   "First Mid Term": {
@@ -107,6 +108,24 @@ export const TERM_DATE_MAP = {
     end: "2025-04-13"
   }
 };
+
+export const EDUSCORE_DEFAULT_TERM_DATES = {
+  "First Mid Term": {
+    publishDate: "2083-03-28",
+    examDate: "2083-03-15",
+    labelNp: "प्रथम मध्य त्रैमासिक परीक्षा",
+    nepaliPublishDate: "२०८३ / ०३ / २८"
+  },
+  "First Term": {
+    publishDate: "2083-05-05",
+    examDate: "2083-05-01",
+    labelNp: "प्रथम त्रैमासिक परीक्षा",
+    nepaliPublishDate: "२०८३ / ०५ / ०५"
+  }
+};
+if (typeof window !== "undefined") {
+  window.EDUSCORE_DEFAULT_TERM_DATES = EDUSCORE_DEFAULT_TERM_DATES;
+}
 export function shouldFetch(v2, v3, v4 = false, v5 = CACHE_DURATION) {
   if (v4) {
     return true;
@@ -366,6 +385,12 @@ export async function validateSession() {
         }
       } catch (e) {}
     }
+    // NOTE: Dev mock session bypass removed so Capacitor Android (https://localhost) cannot bypass auth.
+    if (v39 && v39.message === "Timeout" && window.currentUserProfile) {
+      // Transient slow-network / tab-resume timeout: do NOT kick user out and destroy unsaved work
+      console.warn("Session check timed out on resume; retaining current session.");
+      return null;
+    }
     if (v39 || !v40) {
       console.warn("No active Supabase auth session found. Redirecting to login.");
       localStorage.removeItem("userProfile");
@@ -420,12 +445,21 @@ export async function validateSession() {
     const v47 = {
       admin: "admin.html",
       accountant: "accountant.html",
+      cashier: "accountant.html",
       teacher: "index.html",
       parent: "parent.html"
     };
-    const v48 = v47[role] || "index.html";
-    const v49 = Object.values(v47).filter(v56 => v56 !== v48);
-    if (v49.includes(v45)) {
+    const allowedPortalsByRole = {
+      admin: ["admin.html", "accountant.html", "index.html"],
+      accountant: ["accountant.html"],
+      cashier: ["accountant.html"],
+      teacher: ["index.html"],
+      parent: ["parent.html"]
+    };
+    const v48 = v47[role] || "login.html";
+    const knownPortals = ["admin.html", "accountant.html", "index.html", "parent.html"];
+    const allowedForRole = allowedPortalsByRole[role] || [];
+    if (knownPortals.includes(v45) && !allowedForRole.includes(v45)) {
       console.warn("Unauthorized portal access for " + role + ". Redirecting to " + v48);
       window.location.href = v48;
       return null;
@@ -439,7 +473,7 @@ export async function validateSession() {
   }
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
+  if (document.visibilityState === "visible" && !window.location.pathname.endsWith("login.html")) {
     validateSession();
   }
 });
@@ -619,7 +653,7 @@ export function formatDateLabel(v77, formatType = "YYYY-MM-DD") {
 }
 export function escapeHtml(v86) {
 
-  if (!v86) {
+  if (v86 === null || v86 === undefined || v86 === "") {
     return "";
   }
   if (typeof v86 === "object") {
@@ -634,9 +668,133 @@ export function escapeHtml(v86) {
   };
   return String(v86).replace(/[&<>"']/g, v88 => v87[v88]);
 }
+export function escapeJsAttr(val) {
+  return escapeHtml(JSON.stringify(String(val ?? "")));
+}
+if (typeof window !== "undefined") {
+  window.escapeJsAttr = escapeJsAttr;
+}
 window.isModalTriggeredPopstate = false;
 window.ignoreNextPopstate = false;
+
+// Global Mobile Back Gesture Handler
+window.handleMobileBack = function () {
+  // 1. Check if any standard modal-overlay is open
+  const modalOverlay = document.getElementById("modal-overlay");
+  if (modalOverlay && (modalOverlay.classList.contains("open") || modalOverlay.style.display === "flex" || modalOverlay.style.display === "block")) {
+    if (typeof window.closeModal === "function") {
+      window.closeModal();
+    } else {
+      modalOverlay.classList.remove("open");
+      modalOverlay.style.display = "none";
+    }
+    return true;
+  }
+
+  // 2. Check any custom modal dialogs or overlays
+  const customModals = document.querySelectorAll(".modal.open, .ai-modal-overlay.open, .dialog-overlay.open, .lightbox.open");
+  if (customModals.length > 0) {
+    customModals.forEach(m => {
+      m.classList.remove("open");
+      if (m.style.display === "flex" || m.style.display === "block") {
+        m.style.display = "none";
+      }
+    });
+    return true;
+  }
+
+  // 3. Delegate to portal-specific back handler if registered
+  if (typeof window.portalHandleBack === "function") {
+    try {
+      const handled = window.portalHandleBack();
+      if (handled) return true;
+    } catch (e) {
+      console.warn("portalHandleBack error:", e);
+    }
+  }
+
+  // 4. Check Teacher Portal (app-core.js)
+  if (window.state && window.views) {
+    if (window.state.activeStudentId) {
+      window.state.activeStudentId = null;
+      if (typeof window.switchView === "function") {
+        window.switchView("students", false);
+      }
+      return true;
+    }
+    if (window.state.currentView === "hwTracking") {
+      if (typeof window.switchView === "function") {
+        window.switchView("homework", false);
+      }
+      return true;
+    }
+    if (window.state.currentView && window.state.currentView !== "dashboard") {
+      if (typeof window.switchView === "function") {
+        window.switchView("dashboard", false);
+      }
+      return true;
+    }
+  }
+
+  // 5. Check Admin Portal (admin-app.js)
+  if (document.getElementById("tab-dashboard")) {
+    const activeTabEl = document.querySelector(".tab-content.active");
+    const activeTab = activeTabEl ? activeTabEl.id.replace("tab-", "") : "";
+    if (activeTab && activeTab !== "dashboard") {
+      const moreSubTabs = [
+        "teachers", "parents", "notices", "messages", "leave", "complaints",
+        "lessonplans", "portfolios", "cas", "practicalmarks", "reports", "activity", "eduscore"
+      ];
+      if (moreSubTabs.includes(activeTab)) {
+        if (typeof window.switchTab === "function") {
+          window.switchTab("more", false);
+        }
+      } else {
+        if (typeof window.switchTab === "function") {
+          window.switchTab("dashboard", false);
+        }
+      }
+      return true;
+    }
+  }
+
+  // 6. Check Accountant Portal (accountant-app.js)
+  if (typeof window.currentTab !== "undefined" && window.currentTab !== "dashboard") {
+    if (typeof window.switchTab === "function") {
+      window.switchTab("dashboard", false);
+    }
+    return true;
+  }
+
+  // 7. Check Parent Portal (parent-app.js)
+  if (document.getElementById("child-content-area")) {
+    const contentArea = document.getElementById("child-content-area");
+    const isFullscreen = contentArea && contentArea.classList.contains("full-screen-view");
+    if (isFullscreen && typeof window.closePageView === "function") {
+      window.closePageView();
+      return true;
+    }
+    if (window.selectedChild && window.myChildren && window.myChildren.length > 1 && typeof window.backToDashboard === "function") {
+      window.backToDashboard();
+      return true;
+    }
+  }
+
+  // At root screen - return false so native double-back exit or default action can proceed safely
+  return false;
+};
+
 if (typeof window !== "undefined") {
+  // Listen for Cordova / Capacitor backbutton events
+  document.addEventListener("backbutton", (e) => {
+    if (typeof window.handleMobileBack === "function") {
+      const handled = window.handleMobileBack();
+      if (handled && e && typeof e.preventDefault === "function") {
+        e.preventDefault();
+      }
+    }
+  }, false);
+
   window.addEventListener("popstate", v89 => {
     if (window.ignoreNextPopstate) {
       window.ignoreNextPopstate = false;
@@ -647,7 +805,9 @@ if (typeof window !== "undefined") {
     if (v90 && v90.classList.contains("open")) {
       window.isModalTriggeredPopstate = true;
       v90.classList.remove("open");
+      if (document.body) document.body.classList.remove("modal-open");
       v89.stopImmediatePropagation();
+      setTimeout(() => { window.isModalTriggeredPopstate = false; }, 0);
     }
   }, true);
 }
@@ -658,6 +818,7 @@ export function openModal(v91) {
     const v94 = v92.classList.contains("open");
     v93.innerHTML = v91;
     v92.classList.add("open");
+    if (document.body) document.body.classList.add("modal-open");
     if (window.lucide) {
       window.lucide.createIcons();
     }
@@ -672,6 +833,7 @@ export function closeModal() {
   const v95 = document.getElementById("modal-overlay");
   if (v95 && v95.classList.contains("open")) {
     v95.classList.remove("open");
+    if (document.body) document.body.classList.remove("modal-open");
     if (!window.isModalTriggeredPopstate) {
       window.ignoreNextPopstate = true;
       history.back();
@@ -710,21 +872,7 @@ export async function checkNewFeatures() {
     } else if (!v97) {
       localStorage.setItem("last_seen_version", v96 || "1.0.0");
     }
-    try {
-      const {
-        data: v98,
-        error: v99
-      } = await v1.from("notifications").select("*").order("created_at", {
-        ascending: false
-      }).limit(1).maybeSingle();
-      if (!v99 && v98) {
-        const v100 = localStorage.getItem("last_notif_id");
-        if (v98.id !== v100) {
-          openModal("\n                        <div style=\"text-align:center; padding:1rem;\">\n                            <div style=\"width:60px; height:60px; background:var(--primary-light); color:var(--primary); border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 1rem;\">\n                                <i data-lucide=\"megaphone\"></i>\n                            </div>\n                            <h2 style=\"margin-bottom:0.5rem;\">" + escapeHtml(v98.title) + "</h2>\n                            <div style=\"color:var(--text-muted); margin-bottom:1.5rem; font-size:0.9rem;\">" + escapeHtml(v98.content || v98.body || "") + "</div>\n                            <button class=\"btn btn-primary btn-block\" onclick=\"closeModal()\">Got it!</button>\n                        </div>\n                    ");
-          localStorage.setItem("last_notif_id", v98.id);
-        }
-      }
-    } catch (v101) {}
+    // Notification alerts are handled rigidly with targeted filtering by notification-hub.js
   } catch (v102) {
     console.warn("New features check failed", v102);
   }
@@ -748,6 +896,19 @@ export function toast(v103, v104 = 2500) {
 }
 export async function logout() {
   try {
+    const fcmToken = localStorage.getItem("hg_fcm_token");
+    if (fcmToken) {
+      try {
+        await v1.from("device_tokens").delete().eq("token", fcmToken);
+      } catch (_) {}
+      localStorage.removeItem("hg_fcm_token");
+    }
+    const HolyGardenNative = window.Capacitor?.Plugins?.HolyGardenNative;
+    if (HolyGardenNative && typeof HolyGardenNative.clearUserSession === "function") {
+      try {
+        await HolyGardenNative.clearUserSession();
+      } catch (_) {}
+    }
     v1.removeAllChannels();
     await Promise.race([v1.auth.signOut(), new Promise(v107 => setTimeout(v107, 1500))]).catch(v108 => console.warn("Background sign out error", v108));
   } catch (v109) {
@@ -866,24 +1027,26 @@ export const SUBJECT_ALIASES = {
   "samajik adhyayan": "Social Studies",
   "samajik siksha": "Social Studies",
   "social studies and population": "Social Studies",
-  "social/sero-fero": "Social Studies",
+  "social/sero-fero": "Mero Serofero",
 
-  // Hamro Serofero
-  "hamro serofero": "Social Studies",
-  "mero serofero": "Social Studies",
-  "sero fero": "Social Studies",
-  serofero: "Social Studies",
-  "hamro sero fero": "Social Studies",
-  hamroserofero: "Social Studies",
-  "sero-fero": "Social Studies",
-  "serofero/social": "Social Studies",
-  "hamro serofero/social": "Social Studies",
-  "our surroundings": "Social Studies",
-  "our surrounding": "Social Studies",
-  "social and creative": "Social Studies",
-  "social & creative": "Social Studies",
-  "my surrounding": "Social Studies",
-  "my surroundings": "Social Studies",
+  // Mero Serofero / Hamro Serofero
+  "hamro serofero": "Mero Serofero",
+  "mero serofero": "Mero Serofero",
+  "sero fero": "Mero Serofero",
+  serofero: "Mero Serofero",
+  "hamro sero fero": "Mero Serofero",
+  hamroserofero: "Mero Serofero",
+  "sero-fero": "Mero Serofero",
+  "serofero/social": "Mero Serofero",
+  "hamro serofero/social": "Mero Serofero",
+  "our surroundings": "Mero Serofero",
+  "our surrounding": "Mero Serofero",
+  "social and creative": "Mero Serofero",
+  "social & creative": "Mero Serofero",
+  "my surrounding": "Mero Serofero",
+  "my surroundings": "Mero Serofero",
+  "हाम्रो सेरोफेरो": "Mero Serofero",
+  "मेरो सेरोफेरो": "Mero Serofero",
 
   // Computer Science
   comp: "Computer Science",
@@ -1035,28 +1198,35 @@ export const SUBJECT_ALIASES = {
   "english workbook": "Workbook",
   "math workbook": "Workbook",
   "nepali workbook": "Workbook",
-  "nepali skill": "Nepali",
-  "nepali skills": "Nepali",
-  "english skill": "English",
-  "english skills": "English",
-  "mathematics skill": "Mathematics",
-  "mathematics skills": "Mathematics",
-  "math skill": "Mathematics",
-  "math skills": "Mathematics",
-  "maths skill": "Mathematics",
-  "maths skills": "Mathematics",
+  // Pre-Primary "Skills" subjects — must keep canonical form with "Skills"
+  // so CDC_PRESETS["PrePrimary"] matching works correctly.
+  // Do NOT collapse these to "Nepali"/"English"/"Mathematics" — those are Grade 9-12 names.
+  "nepali skill": "Nepali Skills",
+  "nepali skills": "Nepali Skills",
+  "english skill": "English Skills",
+  "english skills": "English Skills",
+  "mathematics skill": "Mathematics Skills",
+  "mathematics skills": "Mathematics Skills",
+  "math skill": "Mathematics Skills",
+  "math skills": "Mathematics Skills",
+  "maths skill": "Mathematics Skills",
+  "maths skills": "Mathematics Skills",
   "nepali oral": "Nepali Oral",
   "english oral": "English Oral",
   "mathematics oral": "Maths Oral",
   "math oral": "Maths Oral",
   "maths oral": "Maths Oral",
-  "social & creative": "Social Studies",
-  "social and creative": "Social Studies",
-  "social creative": "Social Studies",
+  // Pre-Primary social subject — "Social & Creative" (CDC name) NOT "Social Studies"
+  "social & creative": "Social & Creative",
+  "social and creative": "Social & Creative",
+  "social creative": "Social & Creative",
   "hygiene": "Hygiene",
-  "rhyme": "Rhyme",
-  "rhymes": "Rhyme"
+  // Rhymes — canonical form with 's' to match CDC_PRESETS["PrePrimary"]
+  "rhyme": "Rhymes",
+  "rhymes": "Rhymes"
 };
+Object.freeze(SUBJECT_ALIASES);
+window.SUBJECT_ALIASES = SUBJECT_ALIASES;
 
 export function filterSubjectsByClass(subjects, className, skipTeacherFilter = false) {
     if (!subjects || !Array.isArray(subjects)) return [];
@@ -1090,7 +1260,7 @@ export function filterSubjectsByClass(subjects, className, skipTeacherFilter = f
     
     const isPreSchool = ["PG", "Nursery", "LKG", "UKG"].includes(className);
     if (isPreSchool) {
-        const allowedPreSchool = ["english", "nepali", "mathematics", "math", "maths", "english oral", "nepali oral", "mathematics oral", "maths oral", "math oral", "rhymes", "drawing", "conversation", "handwriting", "dictation", "workbook", "english workbook", "nepali workbook", "math workbook", "hygiene", "english skills", "nepali skills", "mathematics skills", "maths skills", "math skills", "english skill", "nepali skill", "mathematics skill", "maths skill", "math skill", "social studies", "social", "science", "science & technology", "science and technology", "our surroundings", "hamro serofero", "mero serofero", "environment", "evs"];
+        const allowedPreSchool = ["english", "nepali", "mathematics", "math", "maths", "english oral", "nepali oral", "mathematics oral", "maths oral", "math oral", "rhyme", "rhymes", "drawing", "conversation", "handwriting", "dictation", "workbook", "english workbook", "nepali workbook", "math workbook", "hygiene", "english skills", "nepali skills", "mathematics skills", "maths skills", "math skills", "english skill", "nepali skill", "mathematics skill", "maths skill", "math skill", "social studies", "social", "social & creative", "social and creative", "social creative", "science", "science & technology", "science and technology", "our surroundings", "hamro serofero", "mero serofero", "environment", "evs", "gk", "g.k.", "g.k", "general knowledge", "general knowledge (oral)", "general knowledge oral"];
         return filtered.filter(sub => {
             const ls = (typeof sub === 'string' ? sub : (sub.subject || sub.name || String(sub))).toLowerCase().trim();
             return allowedPreSchool.includes(ls);
@@ -1232,9 +1402,17 @@ export function getSubjectOrderScore(rawName) {
 }
 window.getSubjectOrderScore = getSubjectOrderScore;
 
-export function sortSubjectsByStandardOrder(subjects) {
+export function sortSubjectsByStandardOrder(subjects, className = '') {
     if (!subjects || !Array.isArray(subjects)) return [];
     
+    let presetList = [];
+    let cleanCls = String(className || '').trim();
+    if (cleanCls.toLowerCase().startsWith('class ')) cleanCls = cleanCls.substring(6).trim();
+    if (cleanCls.toLowerCase().startsWith('grade ')) cleanCls = cleanCls.substring(6).trim();
+    
+    const presetGroup = getCDCPresetGroup(cleanCls);
+    presetList = (presetGroup && CDC_PRESETS[presetGroup]) || [];
+
     return [...subjects].sort((a, b) => {
         const getSubjectName = (item) => {
             if (typeof item === 'string') return item;
@@ -1246,6 +1424,14 @@ export function sortSubjectsByStandardOrder(subjects) {
         const nameA = getSubjectName(a);
         const nameB = getSubjectName(b);
         
+        if (presetList && presetList.length > 0) {
+            const idxA = presetList.findIndex(p => normalizeSubjectName(p.name, className) === normalizeSubjectName(nameA, className));
+            const idxB = presetList.findIndex(p => normalizeSubjectName(p.name, className) === normalizeSubjectName(nameB, className));
+            const finalIdxA = idxA !== -1 ? idxA : 999;
+            const finalIdxB = idxB !== -1 ? idxB : 999;
+            if (finalIdxA !== finalIdxB) return finalIdxA - finalIdxB;
+        }
+
         const scoreA = getSubjectOrderScore(nameA);
         const scoreB = getSubjectOrderScore(nameB);
         
@@ -1283,11 +1469,29 @@ export function getGradeFromPoint(point) {
 }
 window.getGradeFromPoint = getGradeFromPoint;
 
-export function normalizeSubjectName(v112) {
+export function normalizeSubjectName(v112, className = '') {
   if (!v112) {
     return "";
   }
   const v113 = String(v112).trim().toLowerCase();
+  let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').toLowerCase();
+
+  // Pre-Primary class-specific normalization
+  if (['pg', 'nursery', 'lkg', 'ukg'].includes(cleanCls)) {
+    if (v113 === 'nepali' || v113 === 'nep') return 'Nepali Skills';
+    if (v113 === 'english' || v113 === 'eng') return 'English Skills';
+    if (v113 === 'math' || v113 === 'maths' || v113 === 'mathematics' || v113 === 'c.math') return 'Mathematics Skills';
+    if (v113 === 'social' || v113 === 'social studies' || v113 === 'social & creative' || v113 === 'social and creative') return 'Social & Creative';
+    if (v113 === 'rhyme' || v113 === 'rhymes') return 'Rhymes';
+    if (['lkg', 'ukg'].includes(cleanCls) && (v113 === 'science' || v113 === 'sci' || v113 === 'science & technology' || v113 === 'science and technology' || v113 === 'science & tech')) return 'Science';
+    if (v113 === 'gk' || v113 === 'g.k' || v113 === 'g.k.' || v113 === 'general knowledge' || v113 === 'general knowledge (oral)' || v113 === 'general knowledge oral') return 'General Knowledge (Oral)';
+  }
+
+  // Grade 1-3 class-specific normalization
+  if (['1', '2', '3'].includes(cleanCls)) {
+    if (v113 === 'social' || v113 === 'social studies' || v113 === 'hamro serofero' || v113 === 'serofero') return 'Mero Serofero';
+  }
+
   return SUBJECT_ALIASES[v113] || String(v112).trim();
 }
 window.normalizeSubjectName = normalizeSubjectName;
@@ -1299,7 +1503,8 @@ export function getCloudSubjectName(rawSubject) {
     'Mathematics': 'Math', 
     'Science & Technology': 'Science', 
     'Social Studies': 'Social', 
-    '\u0939\u093e\u092e\u094d\u0930\u094b \u0938\u0947\u0930\u094b\u092b\u0947\u0930\u094b': 'Social', 
+    'Mero Serofero': 'Mero Serofero',
+    '\u0939\u093e\u092e\u094d\u0930\u094b \u0938\u0947\u0930\u094b\u092b\u0947\u0930\u094b': 'Mero Serofero', 
     'Computer Science': 'Computer', 
     'GK': 'G.K.', 
     'Health, Physical & Creative Arts': 'Health', 
@@ -1338,15 +1543,142 @@ export function isTermMatch(termA, termB) {
   const a = String(termA).toLowerCase().replace(/[\s\-_]/g, '');
   const b = String(termB).toLowerCase().replace(/[\s\-_]/g, '');
   if (a === b) return true;
-  if ((a.includes('firstmid') || a.includes('1stmid')) && (b.includes('firstmid') || b.includes('1stmid'))) return true;
-  if ((a.includes('secondmid') || a.includes('2ndmid')) && (b.includes('secondmid') || b.includes('2ndmid'))) return true;
-  if ((a.includes('thirdmid') || a.includes('3rdmid')) && (b.includes('thirdmid') || b.includes('3rdmid'))) return true;
-  if ((a === 'firstterm' || a === '1stterm') && (b === 'firstterm' || b === '1stterm')) return true;
-  if ((a === 'secondterm' || a === '2ndterm') && (b === 'secondterm' || b === '2ndterm')) return true;
-  if ((a === 'finalterm' || a === 'thirdterm' || a === '3rdterm') && (b === 'finalterm' || b === 'thirdterm' || b === '3rdterm')) return true;
+  
+  // Mid terms
+  const isAFirstMid = a.includes('firstmid') || a.includes('1stmid') || a === 'mid1' || a === 'firstmidterm';
+  const isBFirstMid = b.includes('firstmid') || b.includes('1stmid') || b === 'mid1' || b === 'firstmidterm';
+  if (isAFirstMid && isBFirstMid) return true;
+  
+  const isASecondMid = a.includes('secondmid') || a.includes('2ndmid') || a === 'mid2' || a === 'secondmidterm';
+  const isBSecondMid = b.includes('secondmid') || b.includes('2ndmid') || b === 'mid2' || b === 'secondmidterm';
+  if (isASecondMid && isBSecondMid) return true;
+
+  const isAThirdMid = a.includes('thirdmid') || a.includes('3rdmid') || a === 'mid3' || a === 'thirdmidterm';
+  const isBThirdMid = b.includes('thirdmid') || b.includes('3rdmid') || b === 'mid3' || b === 'thirdmidterm';
+  if (isAThirdMid && isBThirdMid) return true;
+
+  // Terminal exams
+  const isAFirstTerm = !isAFirstMid && (a.includes('firstterm') || a.includes('1stterm') || a.includes('firstterminal') || a.includes('1stterminal') || a === 'term1' || a === 'first' || a === '1');
+  const isBFirstTerm = !isBFirstMid && (b.includes('firstterm') || b.includes('1stterm') || b.includes('firstterminal') || b.includes('1stterminal') || b === 'term1' || b === 'first' || b === '1');
+  if (isAFirstTerm && isBFirstTerm) return true;
+
+  const isASecondTerm = !isASecondMid && (a.includes('secondterm') || a.includes('2ndterm') || a.includes('secondterminal') || a.includes('2ndterminal') || a === 'term2' || a === 'second' || a === '2');
+  const isBSecondTerm = !isBSecondMid && (b.includes('secondterm') || b.includes('2ndterm') || b.includes('secondterminal') || b.includes('2ndterminal') || b === 'term2' || b === 'second' || b === '2');
+  if (isASecondTerm && isBSecondTerm) return true;
+
+  const isAFinalTerm = !isAThirdMid && (a.includes('finalterm') || a.includes('thirdterm') || a.includes('3rdterm') || a.includes('finalterminal') || a.includes('thirdterminal') || a.includes('3rdterminal') || a === 'term3' || a === 'third' || a === '3' || a === 'annual');
+  const isBFinalTerm = !isBThirdMid && (b.includes('finalterm') || b.includes('thirdterm') || b.includes('3rdterm') || b.includes('finalterminal') || b.includes('thirdterminal') || b.includes('3rdterminal') || b === 'term3' || b === 'third' || b === '3' || b === 'annual');
+  if (isAFinalTerm && isBFinalTerm) return true;
+
   return false;
 }
 window.isTermMatch = isTermMatch;
+
+export async function getEduScoreTermIssueDate(termName, marksList = []) {
+  if (!termName) return window.getLocalToday ? window.getLocalToday() : new Date().toISOString().split('T')[0];
+
+  // 1. Check marks metadata row from Supabase
+  if (Array.isArray(marksList) && marksList.length > 0) {
+    const metaRow = marksList.find(m => {
+      if (!m || !m.subject) return false;
+      const tMatch = isTermMatch(m.term, termName);
+      if (!tMatch) return false;
+      const s = String(m.subject);
+      return s.startsWith('META_ISSUE_DATE_') || s.startsWith('ISSUE_DATE_') || s.startsWith('TERM_ISSUE_DATE_');
+    });
+    if (metaRow) {
+      const s = String(metaRow.subject);
+      let dateVal = '';
+      if (s.startsWith('META_ISSUE_DATE_')) dateVal = s.substring('META_ISSUE_DATE_'.length);
+      else if (s.startsWith('ISSUE_DATE_')) dateVal = s.substring('ISSUE_DATE_'.length);
+      else if (s.startsWith('TERM_ISSUE_DATE_')) dateVal = s.substring('TERM_ISSUE_DATE_'.length);
+      if (dateVal && dateVal.trim()) {
+        try {
+          return decodeURIComponent(dateVal.trim());
+        } catch (_) {
+          return dateVal.trim();
+        }
+      }
+    }
+  }
+
+  // 2. Check localStorage for cached EduScore term dates
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const rawStored = localStorage.getItem('eduscore_term_dates');
+      if (rawStored) {
+        const storedMap = JSON.parse(rawStored);
+        if (storedMap && typeof storedMap === 'object') {
+          for (const [key, val] of Object.entries(storedMap)) {
+            if (isTermMatch(key, termName)) {
+              const d = typeof val === 'string' ? val : (val.publishDate || val.examDate || val.date);
+              if (d && String(d).trim()) return String(d).trim();
+            }
+          }
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 3. Check IndexedDB if accessible in current environment
+  try {
+    if (typeof indexedDB !== 'undefined') {
+      const dbNames = ['SchoolManagementDB', 'SchoolManagementDB_2083', 'SchoolManagementDB_2082', 'EduScoreDB'];
+      for (const name of dbNames) {
+        const examDate = await new Promise((resolve) => {
+          try {
+            const req = indexedDB.open(name);
+            req.onerror = () => resolve(null);
+            req.onsuccess = (e) => {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains('exams')) {
+                db.close();
+                return resolve(null);
+              }
+              const tx = db.transaction('exams', 'readonly');
+              const store = tx.objectStore('exams');
+              const allReq = store.getAll();
+              allReq.onsuccess = () => {
+                const exams = allReq.result || [];
+                db.close();
+                const matched = exams.find(ex => isTermMatch(ex.name || ex.id, termName));
+                if (matched && (matched.publishDate || matched.examDate)) {
+                  resolve(matched.publishDate || matched.examDate);
+                } else {
+                  resolve(null);
+                }
+              };
+              allReq.onerror = () => { db.close(); resolve(null); };
+            };
+          } catch (_) {
+            resolve(null);
+          }
+        });
+        if (examDate && String(examDate).trim()) {
+          try {
+            const cur = JSON.parse(localStorage.getItem('eduscore_term_dates') || '{}');
+            cur[termName] = examDate;
+            localStorage.setItem('eduscore_term_dates', JSON.stringify(cur));
+          } catch (_) {}
+          return String(examDate).trim();
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 4. Check defined standard EduScore term dates
+  if (typeof EDUSCORE_DEFAULT_TERM_DATES === 'object') {
+    for (const [key, conf] of Object.entries(EDUSCORE_DEFAULT_TERM_DATES)) {
+      if (isTermMatch(key, termName)) {
+        return conf.publishDate || conf.examDate;
+      }
+    }
+  }
+
+  // 5. Fallback to current local date
+  return window.getLocalToday ? window.getLocalToday() : new Date().toISOString().split('T')[0];
+}
+window.getEduScoreTermIssueDate = getEduScoreTermIssueDate;
 
 
 // ============================================================
@@ -1354,13 +1686,50 @@ window.isTermMatch = isTermMatch;
 // Credit hours and full marks per class group per subject
 // ============================================================
 export const CDC_PRESETS = {
+  "Nursery": [
+    { name: "Nepali Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "English Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "Mathematics Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "Social & Creative", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "English Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Nepali Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Maths Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Rhymes", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Drawing", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Hygiene", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 }
+  ],
+  "LKG-UKG": [
+    { name: "Nepali Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "English Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "Mathematics Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "Science", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "Social & Creative", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "English Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Nepali Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Maths Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Rhymes", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Drawing", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Hygiene", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 }
+  ],
+  "PrePrimary": [
+    { name: "Nepali Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "English Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "Mathematics Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "Science", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "Social & Creative", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
+    { name: "English Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Nepali Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Maths Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Rhymes", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Drawing", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Hygiene", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 }
+  ],
   "Grade1": [
     { name: "Nepali", thFM: 100, prFM: 0, thCH: 5.0, prCH: 0.0 },
     { name: "English", thFM: 100, prFM: 0, thCH: 5.0, prCH: 0.0 },
     { name: "Mathematics", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
     { name: "Science & Technology", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
     { name: "Mero Serofero", thFM: 100, prFM: 0, thCH: 8.0, prCH: 0.0 },
-    { name: "Social Studies", thFM: 100, prFM: 0, thCH: 8.0, prCH: 0.0 },
     { name: "Local Subject", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
     { name: "Drawing", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
     { name: "Rhymes", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 }
@@ -1371,12 +1740,59 @@ export const CDC_PRESETS = {
     { name: "Mathematics", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
     { name: "Science & Technology", thFM: 75, prFM: 25, thCH: 3.0, prCH: 1.0 },
     { name: "Mero Serofero", thFM: 75, prFM: 25, thCH: 6.0, prCH: 2.0 },
-    { name: "Social Studies", thFM: 75, prFM: 25, thCH: 6.0, prCH: 2.0 },
     { name: "Local Subject", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
     { name: "Moral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
     { name: "Computer Science", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
     { name: "GK", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
     { name: "Drawing", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 }
+  ],
+  "Grade4-5": [
+    { name: "Nepali", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "English", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Mathematics", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Science & Technology", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Social Studies", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Health, Phys & Creative", thFM: 50, prFM: 50, thCH: 1.5, prCH: 1.5 },
+    { name: "Local Subject", thFM: 50, prFM: 50, thCH: 2.0, prCH: 2.0 },
+    { name: "Moral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Computer Science", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "GK", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Drawing", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 }
+  ],
+  "Grade6": [
+    { name: "Nepali", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "English", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Mathematics", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Science & Technology", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Social Studies", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Health, Phys & Creative", thFM: 50, prFM: 50, thCH: 1.5, prCH: 1.5 },
+    { name: "Local Subject", thFM: 50, prFM: 50, thCH: 2.0, prCH: 2.0 },
+    { name: "Moral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Computer Science", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "GK", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 }
+  ],
+  "Grade7": [
+    { name: "Nepali", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "English", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Mathematics", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Science & Technology", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Social Studies", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Health, Phys & Creative", thFM: 50, prFM: 50, thCH: 1.5, prCH: 1.5 },
+    { name: "Local Subject", thFM: 50, prFM: 50, thCH: 2.0, prCH: 2.0 },
+    { name: "Optional Mathematics", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Moral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "Computer Science", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
+    { name: "GK", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 }
+  ],
+  "Grade8": [
+    { name: "Nepali", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "English", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Mathematics", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Science & Technology", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Social Studies", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
+    { name: "Health, Phys & Creative", thFM: 50, prFM: 50, thCH: 1.5, prCH: 1.5 },
+    { name: "Local Subject", thFM: 50, prFM: 50, thCH: 2.0, prCH: 2.0 },
+    { name: "Optional Mathematics", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 }
   ],
   "Grade4-8": [
     { name: "Nepali", thFM: 50, prFM: 50, thCH: 2.5, prCH: 2.5 },
@@ -1401,28 +1817,17 @@ export const CDC_PRESETS = {
     { name: "Optional Mathematics", thFM: 75, prFM: 25, thCH: 3.0, prCH: 1.0 },
     { name: "Computer Science", thFM: 50, prFM: 50, thCH: 2.0, prCH: 2.0 },
     { name: "Optional Accountancy", thFM: 75, prFM: 25, thCH: 3.0, prCH: 1.0 }
-  ],
-  "PrePrimary": [
-    { name: "Nepali Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "Nepali", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "English Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "English", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "Mathematics Skills", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "Mathematics", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "Science & Technology", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "Science", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "Social & Creative", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "Social Studies", thFM: 100, prFM: 0, thCH: 4.0, prCH: 0.0 },
-    { name: "Nepali Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
-    { name: "English Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
-    { name: "Maths Oral", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
-    { name: "General Knowledge (Oral)", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
-    { name: "GK", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
-    { name: "Rhymes", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
-    { name: "Drawing", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 },
-    { name: "Hygiene", thFM: 50, prFM: 0, thCH: 2.0, prCH: 0.0 }
   ]
 };
+
+// Permanently lock and freeze the CDC blueprint objects
+Object.values(CDC_PRESETS).forEach(group => {
+  if (Array.isArray(group)) {
+    group.forEach(sub => Object.freeze(sub));
+    Object.freeze(group);
+  }
+});
+Object.freeze(CDC_PRESETS);
 window.CDC_PRESETS = CDC_PRESETS;
 
 // Grade 4-8 also has these optional subjects depending on school config:
@@ -1432,13 +1837,17 @@ window.CDC_PRESETS = CDC_PRESETS;
 /**
  * Get the CDC preset group for a class name string
  */
-function getCDCPresetGroup(className) {
+export function getCDCPresetGroup(className) {
   if (!className) return null;
-  const cls = String(className).trim().replace(/grade\s*/i, '').trim();
-  if (['PG', 'Nursery', 'LKG', 'UKG'].includes(cls)) return 'PrePrimary';
+  const cls = String(className).trim().replace(/^(?:grade|class)\s*/i, '').trim();
+  if (['PG', 'Nursery'].includes(cls)) return 'Nursery';
+  if (['LKG', 'UKG'].includes(cls)) return 'LKG-UKG';
   if (cls === '1') return 'Grade1';
   if (['2', '3'].includes(cls)) return 'Grade2-3';
-  if (['4', '5', '6', '7', '8'].includes(cls)) return 'Grade4-8';
+  if (['4', '5'].includes(cls)) return 'Grade4-5';
+  if (cls === '6') return 'Grade6';
+  if (cls === '7') return 'Grade7';
+  if (cls === '8') return 'Grade8';
   if (['9', '10', '11', '12'].includes(cls)) return 'Grade9-12';
   return null;
 }
@@ -1448,11 +1857,12 @@ window.getCDCPresetGroup = getCDCPresetGroup;
  * Look up a subject's CDC preset entry for a given class.
  * Matches by normalizing subject names against the preset list.
  */
-function getCDCSubjectPreset(subjectName, className) {
+export function getCDCSubjectPreset(subjectName, className) {
   if (!subjectName || !className) return null;
   const group = getCDCPresetGroup(className);
   if (!group) return null;
   const presets = CDC_PRESETS[group] || [];
+  const isPrePrimary = ['Nursery', 'LKG-UKG', 'PrePrimary'].includes(group);
   const norm = (s) => String(s).toLowerCase().trim()
     .replace(/&/g, 'and')
     .replace(/\s+/g, ' ')
@@ -1461,14 +1871,16 @@ function getCDCSubjectPreset(subjectName, className) {
   const needle = norm(subjectName);
   // Canonical name mapping for cloud subject names to preset names
   const canonicalMap = {
-    'math': 'mathematics',
-    'maths': 'mathematics',
-    'science': 'science and technology',
-    'sci': 'science and technology',
-    'science tech': 'science and technology',
-    'sci tech': 'science and technology',
-    'social': 'social studies',
-    'soc': 'social studies',
+    'math': isPrePrimary ? 'mathematics skills' : 'mathematics',
+    'maths': isPrePrimary ? 'mathematics skills' : 'mathematics',
+    'english': isPrePrimary ? 'english skills' : 'english',
+    'nepali': isPrePrimary ? 'nepali skills' : 'nepali',
+    'science': isPrePrimary ? 'science' : 'science and technology',
+    'sci': isPrePrimary ? 'science' : 'science and technology',
+    'science tech': isPrePrimary ? 'science' : 'science and technology',
+    'sci tech': isPrePrimary ? 'science' : 'science and technology',
+    'social': isPrePrimary ? 'social and creative' : 'social studies',
+    'soc': isPrePrimary ? 'social and creative' : 'social studies',
     'computer': 'computer science',
     'comp': 'computer science',
     'opt math': 'optional mathematics',
@@ -1493,9 +1905,14 @@ function getCDCSubjectPreset(subjectName, className) {
     'mathematics skills': 'mathematics skills',
     'social and creative': 'social and creative',
     'social creative': 'social and creative',
-    'gk': 'gk',
-    'g.k': 'gk',
-    'general knowledge': 'gk',
+    'english oral': 'english oral',
+    'nepali oral': 'nepali oral',
+    'maths oral': 'maths oral',
+    'math oral': 'maths oral',
+    'gk': isPrePrimary ? 'general knowledge oral' : 'gk',
+    'g.k': isPrePrimary ? 'general knowledge oral' : 'gk',
+    'general knowledge': isPrePrimary ? 'general knowledge oral' : 'gk',
+    'general knowledge oral': 'general knowledge oral',
     'drawing': 'drawing',
     'dra': 'drawing',
     'moral': 'moral',
@@ -1511,6 +1928,12 @@ function getCDCSubjectPreset(subjectName, className) {
   for (const p of presets) {
     const pNorm = norm(p.name);
     if (pNorm === mappedNeedle || pNorm === needle) return p;
+  }
+
+  // Fallback for Grade 1-3 Social Studies / Social -> Mero Serofero
+  if ((group === 'Grade1' || group === 'Grade2-3') && (needle === 'social studies' || needle === 'social' || mappedNeedle === 'social studies')) {
+    const mero = presets.find(p => norm(p.name) === 'mero serofero');
+    if (mero) return mero;
   }
 
   // Pass 2: Partial match sorted by name length descending (e.g. 'optional mathematics' before 'mathematics')
@@ -1532,54 +1955,94 @@ export function getSubjectFullMarks(subjectObj, className, markEntry) {
   // subjectObj may be a plain string (legacy) or an object with thFull/prFull/thCreditHour etc.
   const subjectName = (typeof subjectObj === 'string') ? subjectObj : (subjectObj?.name || subjectObj?.subject || '');
 
+  let result;
+
   // Priority 1: If markEntry has explicit th_full/pr_full columns (from marks table)
   if (markEntry && markEntry.th_full != null && !isNaN(parseFloat(markEntry.th_full))) {
-    return {
+    result = {
       thFull: parseFloat(markEntry.th_full) || 0,
       prFull: parseFloat(markEntry.pr_full) || 0
     };
   }
-
   // Priority 2: If subjectObj has thFull/prFull (from Supabase subjects table or EduScore subject)
-  if (subjectObj && typeof subjectObj === 'object' && subjectObj.thFull != null && !isNaN(parseFloat(subjectObj.thFull))) {
-    return {
+  else if (subjectObj && typeof subjectObj === 'object' && subjectObj.thFull != null && !isNaN(parseFloat(subjectObj.thFull))) {
+    result = {
       thFull: parseFloat(subjectObj.thFull) || 0,
       prFull: parseFloat(subjectObj.prFull) || 0
     };
   }
-
   // Priority 3: CDC Presets lookup by class
-  if (className) {
-    const preset = getCDCSubjectPreset(subjectName, className);
-    if (preset) {
-      return { thFull: preset.thFM, prFull: preset.prFM };
+  else {
+    let presetFound = false;
+    if (className) {
+      const preset = getCDCSubjectPreset(subjectName, className);
+      if (preset) {
+        result = { thFull: preset.thFM, prFull: preset.prFM };
+        presetFound = true;
+      }
+    }
+    
+    // Fallback: default by subject name heuristic
+    if (!presetFound) {
+      const ls = String(subjectName).toLowerCase().trim();
+      if (ls.includes('drawing') || ls.includes('moral') || ls.includes('gk') || ls.includes('g.k') ||
+          ls.includes('rhyme') || ls.includes('hygiene') || ls.includes('oral') || ls.includes('local') || ls === 'lc') {
+        result = { thFull: 50, prFull: 0 };
+      } else if (ls.includes('health') || ls.includes('hpe') || ls.includes('hpca')) {
+        result = { thFull: 50, prFull: 50 };
+      } else if (ls.includes('computer')) {
+        result = { thFull: 50, prFull: 0 };
+      } else {
+        result = { thFull: 75, prFull: 25 };
+      }
     }
   }
 
-  // Fallback: default by subject name heuristic
-  const ls = String(subjectName).toLowerCase().trim();
-  if (ls.includes('drawing') || ls.includes('moral') || ls.includes('gk') || ls.includes('g.k') ||
-      ls.includes('rhyme') || ls.includes('hygiene') || ls.includes('oral') || ls.includes('local') || ls === 'lc') {
-    return { thFull: 50, prFull: 0 };
+  // FORCE OVERRIDE for Pre-Primary & Grade 1 (no practicals allowed)
+  if (className) {
+    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim();
+    if (['PG', 'Nursery', 'LKG', 'UKG', '1'].includes(cleanCls)) {
+      const ls = String(subjectName).toLowerCase().trim();
+      if (ls.includes('drawing') || ls.includes('moral') || ls.includes('gk') || ls.includes('g.k') ||
+          ls.includes('rhyme') || ls.includes('rhymes') || ls.includes('hygiene') || ls.includes('oral') || ls.includes('local') || ls === 'lc') {
+        result = { thFull: 50, prFull: 0 };
+      } else {
+        result = { thFull: 100, prFull: 0 };
+      }
+    }
   }
-  if (ls.includes('health') || ls.includes('hpe') || ls.includes('hpca')) {
-    return { thFull: 50, prFull: 50 };
-  }
-  if (ls.includes('computer')) {
-    return { thFull: 50, prFull: 0 };
-  }
-  return { thFull: 75, prFull: 25 };
+
+  return result;
 }
 window.getSubjectFullMarks = getSubjectFullMarks;
 
 /**
  * Get full marks for a Mid-Term exam.
- * Mid-Term: thFull = 50% of terminal thFull+prFull, prFull = 0
+ * Mid-Term: thFull = 50% of terminal thFull+prFull (or 25 for minor/oral subjects), prFull = 0
  */
 export function getMidTermSubjectFullMarks(subjectObj, className, markEntry) {
+  if (markEntry && markEntry.th_full != null && !isNaN(parseFloat(markEntry.th_full))) {
+    const rawTh = parseFloat(markEntry.th_full);
+    const rawPr = parseFloat(markEntry.pr_full) || 0;
+    if (rawTh <= 50 && rawPr === 0) {
+      return { thFull: rawTh, prFull: 0 };
+    }
+    return { thFull: Math.round((rawTh + rawPr) * 0.5 * 2) / 2, prFull: 0 };
+  }
+  if (markEntry) {
+    const rawScore = parseFloat(markEntry.theory_marks !== null && markEntry.theory_marks !== undefined ? markEntry.theory_marks : markEntry.value) || 0;
+    if (rawScore > 25) {
+      return { thFull: 50, prFull: 0 };
+    }
+  }
+  const subjectName = (typeof subjectObj === 'string') ? subjectObj : (subjectObj?.name || subjectObj?.subject || '');
+  const ls = String(subjectName).toLowerCase().trim();
+  if (ls.includes('oral') || ls.includes('drawing') || ls.includes('rhyme') || ls.includes('hygiene') || ls.includes('moral')) {
+    return { thFull: 25, prFull: 0 };
+  }
   const terminal = getSubjectFullMarks(subjectObj, className, markEntry);
   const totalTerminalFM = terminal.thFull + terminal.prFull;
-  const midFM = Math.round(totalTerminalFM * 0.5 * 2) / 2; // e.g. 100*0.5 = 50
+  const midFM = totalTerminalFM >= 100 ? 50 : Math.round(totalTerminalFM * 0.5 * 2) / 2;
   return { thFull: midFM, prFull: 0 };
 }
 window.getMidTermSubjectFullMarks = getMidTermSubjectFullMarks;
@@ -1588,23 +2051,48 @@ window.getMidTermSubjectFullMarks = getMidTermSubjectFullMarks;
  * Get Theory Credit Hours for a subject and class.
  */
 export function getSubjectTheoryCredit(subjectObj, className, markEntry) {
+  let result = 3; // default
+  
   // Priority 1: explicit in mark row
   if (markEntry && markEntry.th_credit_hour != null && !isNaN(parseFloat(markEntry.th_credit_hour))) {
-    return parseFloat(markEntry.th_credit_hour);
+    result = parseFloat(markEntry.th_credit_hour);
   }
   // Priority 2: subject object has thCreditHour (EduScore subject)
-  if (subjectObj && typeof subjectObj === 'object') {
-    if (subjectObj.thCreditHour != null && !isNaN(parseFloat(subjectObj.thCreditHour))) {
-      return parseFloat(subjectObj.thCreditHour);
-    }
+  else if (subjectObj && typeof subjectObj === 'object' && subjectObj.thCreditHour != null && !isNaN(parseFloat(subjectObj.thCreditHour))) {
+    result = parseFloat(subjectObj.thCreditHour);
   }
   // Priority 3: CDC Presets
-  const subjectName = (typeof subjectObj === 'string') ? subjectObj : (subjectObj?.name || subjectObj?.subject || '');
-  if (className) {
+  else if (className) {
+    const subjectName = (typeof subjectObj === 'string') ? subjectObj : (subjectObj?.name || subjectObj?.subject || '');
     const preset = getCDCSubjectPreset(subjectName, className);
-    if (preset) return preset.thCH;
+    if (preset) result = preset.thCH;
   }
-  return 3; // default
+  
+  // FORCE OVERRIDE for Pre-Primary & Grade 1 & Grade 2-3 Math
+  if (className) {
+    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim();
+    if (['PG', 'Nursery', 'LKG', 'UKG', '1'].includes(cleanCls)) {
+       let prCredit = 0;
+       if (markEntry && markEntry.pr_credit_hour != null && !isNaN(parseFloat(markEntry.pr_credit_hour))) {
+         prCredit = parseFloat(markEntry.pr_credit_hour);
+       } else if (subjectObj && typeof subjectObj === 'object' && subjectObj.prCreditHour != null && !isNaN(parseFloat(subjectObj.prCreditHour))) {
+         prCredit = parseFloat(subjectObj.prCreditHour);
+       }
+       if (prCredit > 0) result += prCredit;
+    }
+    const normSub = (typeof subjectObj === 'string' ? subjectObj : (subjectObj?.name || '')).toLowerCase().trim();
+    if (['2', '3'].includes(cleanCls) && (normSub === 'mathematics' || normSub === 'math' || normSub === 'maths')) {
+      result = 4.0;
+    }
+    if (['PG', 'Nursery', 'LKG', 'UKG'].includes(cleanCls)) {
+      if (normSub.includes('oral') || normSub.includes('drawing') || normSub.includes('rhyme') || normSub.includes('hygiene') || normSub.includes('gk') || normSub.includes('moral')) {
+        result = 2.0;
+      } else if (normSub.includes('skills') || normSub.includes('science') || normSub.includes('creative') || normSub.includes('social') || normSub.includes('math') || normSub.includes('nepali') || normSub.includes('english')) {
+        result = 4.0;
+      }
+    }
+  }
+  return result;
 }
 window.getSubjectTheoryCredit = getSubjectTheoryCredit;
 
@@ -1612,32 +2100,497 @@ window.getSubjectTheoryCredit = getSubjectTheoryCredit;
  * Get Practical Credit Hours for a subject and class.
  */
 export function getSubjectPracticalCredit(subjectObj, className, markEntry) {
+  let result = 0; // default - no practical
+  
   // Priority 1: explicit in mark row
   if (markEntry && markEntry.pr_credit_hour != null && !isNaN(parseFloat(markEntry.pr_credit_hour))) {
-    return parseFloat(markEntry.pr_credit_hour);
+    result = parseFloat(markEntry.pr_credit_hour);
   }
   // Priority 2: subject object has prCreditHour
-  if (subjectObj && typeof subjectObj === 'object') {
-    if (subjectObj.prCreditHour != null && !isNaN(parseFloat(subjectObj.prCreditHour))) {
-      return parseFloat(subjectObj.prCreditHour);
-    }
+  else if (subjectObj && typeof subjectObj === 'object' && subjectObj.prCreditHour != null && !isNaN(parseFloat(subjectObj.prCreditHour))) {
+    result = parseFloat(subjectObj.prCreditHour);
   }
   // Priority 3: CDC Presets
-  const subjectName = (typeof subjectObj === 'string') ? subjectObj : (subjectObj?.name || subjectObj?.subject || '');
-  if (className) {
+  else if (className) {
+    const subjectName = (typeof subjectObj === 'string') ? subjectObj : (subjectObj?.name || subjectObj?.subject || '');
     const preset = getCDCSubjectPreset(subjectName, className);
-    if (preset) return preset.prCH;
+    if (preset) result = preset.prCH;
   }
-  return 0; // default - no practical
+  
+  // FORCE OVERRIDE for Pre-Primary & Grade 1
+  if (className) {
+    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim();
+    if (['PG', 'Nursery', 'LKG', 'UKG', '1'].includes(cleanCls)) {
+      result = 0;
+    }
+  }
+  return result;
 }
 window.getSubjectPracticalCredit = getSubjectPracticalCredit;
+
+/**
+ * Checks if an exam is a Mid-Term exam.
+ */
+export function isMidTermExam(exam) {
+  if (!exam) return false;
+  if (typeof exam === 'string') return /mid/i.test(exam);
+  if (exam.type && /mid/i.test(exam.type)) return true;
+  if (exam.name && /mid/i.test(exam.name)) return true;
+  if (exam.term && /mid/i.test(exam.term)) return true;
+  return false;
+}
+window.isMidTermExam = isMidTermExam;
+
+/**
+ * Calculate final marks for a subject with optional proportional carry-over scaling.
+ */
+export async function calculateFinalSubjectMarks(studentId, sub, terminalExam, termMarkEntry, config = {}, dbInstance = null) {
+  const isMid = isMidTermExam(terminalExam);
+  const { preset, sub1Id, sub2Id } = config || {};
+  let termTh = 0, termPr = 0;
+  if (termMarkEntry) {
+    termTh = parseFloat(termMarkEntry.theoryMarks ?? termMarkEntry.theory_marks ?? termMarkEntry.value) || 0;
+    termPr = parseFloat(termMarkEntry.practicalMarks ?? termMarkEntry.practical_marks) || 0;
+  }
+
+  let carryTh = 0, carryPr = 0;
+  let mainWeight = 1.0;
+
+  const studentClass = config.cls || (typeof config.student === 'object' ? config.student.class : '');
+  const currFM = isMid ? getMidTermSubjectFullMarks(sub, studentClass, termMarkEntry) : getSubjectFullMarks(sub, studentClass, termMarkEntry);
+  const currThFM = currFM.thFull || 0;
+  const currPrFM = currFM.prFull || 0;
+
+  async function getScaledSourceMarks(srcExamId, weightPercent) {
+    if (!srcExamId || weightPercent <= 0 || !dbInstance) return { th: 0, pr: 0 };
+    const srcMarks = await dbInstance.getMarksByStudentAndExam(studentId, srcExamId);
+    const srcMark = (srcMarks || []).find(m => (m.subjectId && m.subjectId === sub.id) || (m.subject && sub.name && m.subject.toLowerCase().trim() === sub.name.toLowerCase().trim()));
+    if (!srcMark) return { th: 0, pr: 0 };
+
+    const rawSrcTh = parseFloat(srcMark.theoryMarks ?? srcMark.theory_marks ?? srcMark.value) || 0;
+    const rawSrcPr = parseFloat(srcMark.practicalMarks ?? srcMark.practical_marks) || 0;
+
+    const srcExam = await dbInstance.get('exams', srcExamId);
+    const srcIsMid = isMidTermExam(srcExam);
+    const srcFM = srcIsMid ? getMidTermSubjectFullMarks(sub, studentClass, srcMark) : getSubjectFullMarks(sub, studentClass, srcMark);
+    const srcThFM = srcFM.thFull || 0;
+    const srcPrFM = srcFM.prFull || 0;
+
+    let scaledTh = 0;
+    if (srcThFM > 0 && currThFM > 0) {
+      scaledTh = (rawSrcTh / srcThFM) * currThFM;
+    } else {
+      scaledTh = rawSrcTh;
+    }
+
+    let scaledPr = 0;
+    if (srcPrFM > 0 && currPrFM > 0) {
+      scaledPr = (rawSrcPr / srcPrFM) * currPrFM;
+    } else if (srcPrFM === 0 && currPrFM > 0 && srcThFM > 0) {
+      scaledPr = (rawSrcTh / srcThFM) * currPrFM;
+    } else {
+      scaledPr = rawSrcPr;
+    }
+
+    return {
+      th: scaledTh * (weightPercent / 100),
+      pr: scaledPr * (weightPercent / 100)
+    };
+  }
+
+  if (!isMid) {
+    if (preset === 'first' || preset === 'second') {
+      mainWeight = 0.9;
+      if (sub1Id) {
+        const s = await getScaledSourceMarks(sub1Id, 10);
+        carryTh += s.th;
+        carryPr += s.pr;
+      }
+    } else if (preset === 'annual') {
+      mainWeight = 0.8;
+      if (sub1Id) {
+        const s1 = await getScaledSourceMarks(sub1Id, 10);
+        carryTh += s1.th;
+        carryPr += s1.pr;
+      }
+      if (sub2Id) {
+        const s2 = await getScaledSourceMarks(sub2Id, 10);
+        carryTh += s2.th;
+        carryPr += s2.pr;
+      }
+    } else if (preset === 'custom') {
+      if (terminalExam && terminalExam.carryOverSources && terminalExam.carryOverSources.length > 0) {
+        let totalCarry = 0;
+        for (const src of terminalExam.carryOverSources) {
+          const pct = src.percentage || 0;
+          totalCarry += pct;
+          const s = await getScaledSourceMarks(src.examId, pct);
+          carryTh += s.th;
+          carryPr += s.pr;
+        }
+        mainWeight = Math.max(0, 1.0 - (totalCarry / 100));
+      } else {
+        mainWeight = 1.0;
+      }
+    } else {
+      mainWeight = 1.0;
+      carryTh = 0;
+      carryPr = 0;
+    }
+  } else {
+    mainWeight = 1.0;
+    carryTh = 0;
+    carryPr = 0;
+  }
+
+  if (isMid || currPrFM === 0) {
+    termPr = 0;
+    carryPr = 0;
+  }
+
+  const finalTh = (termTh * mainWeight) + carryTh;
+  const finalPr = (isMid || currPrFM === 0) ? 0 : ((termPr * mainWeight) + carryPr);
+  return { finalTh, finalPr };
+}
+window.calculateFinalSubjectMarks = calculateFinalSubjectMarks;
+
+/**
+ * Pure calculation function that evaluates all subjects, grades, credit hours, and GPA for a student.
+ */
+export function calculateStudentTermResult(student, exam, classSubjects, studentMarks, options = {}) {
+  const isMid = isMidTermExam(exam);
+  const studentClass = student?.class || student?.class_name || options.cls || '';
+
+  const findMark = (sub) => {
+    return (studentMarks || []).find(m => {
+      if (!m) return false;
+      if (m.subjectId && sub.id && String(m.subjectId) === String(sub.id)) return true;
+      const mSub = m.subject || '';
+      const sSub = sub.name || sub.subject || '';
+      if (!mSub || !sSub) return false;
+      const mNorm = normalizeSubjectName(mSub, studentClass).toLowerCase().trim();
+      const sNorm = normalizeSubjectName(sSub, studentClass).toLowerCase().trim();
+      if (mNorm === sNorm) return true;
+      if (window.isCDCSubjectMatch && window.isCDCSubjectMatch(mSub, sSub)) return true;
+      return false;
+    });
+  };
+
+  let hasAnyPractical = false;
+  for (const sub of (classSubjects || [])) {
+    const markEntry = findMark(sub);
+    const fm = isMid ? getMidTermSubjectFullMarks(sub, studentClass, markEntry) : getSubjectFullMarks(sub, studentClass, markEntry);
+    if (fm.prFull > 0) hasAnyPractical = true;
+  }
+  const hidePractical = !hasAnyPractical || isMid;
+
+  let totalGradePoints = 0;
+  let totalCreditHours = 0;
+  let ngCount = 0;
+  let totalMarks = 0;
+  const evaluatedSubjects = [];
+
+  for (const sub of (classSubjects || [])) {
+    const markEntry = findMark(sub);
+    const fm = isMid ? getMidTermSubjectFullMarks(sub, studentClass, markEntry) : getSubjectFullMarks(sub, studentClass, markEntry);
+    const thFull = fm.thFull || 0;
+    const prFull = isMid ? 0 : (fm.prFull || 0);
+
+    let thCh = getSubjectTheoryCredit(sub, studentClass, markEntry);
+    let prCh = getSubjectPracticalCredit(sub, studentClass, markEntry);
+    if (isMid || prFull === 0) {
+      thCh = thCh + prCh;
+      prCh = 0;
+    }
+
+    let rawTh = 0;
+    let rawPr = 0;
+    if (markEntry) {
+      if (markEntry.theoryMarks !== undefined && markEntry.theoryMarks !== null) {
+        rawTh = parseFloat(markEntry.theoryMarks) || 0;
+      } else if (markEntry.theory_marks !== undefined && markEntry.theory_marks !== null) {
+        rawTh = parseFloat(markEntry.theory_marks) || 0;
+      } else if (markEntry.value !== undefined && markEntry.value !== null) {
+        rawTh = parseFloat(markEntry.value) || 0;
+      }
+
+      if (!isMid) {
+        if (markEntry.practicalMarks !== undefined && markEntry.practicalMarks !== null) {
+          rawPr = parseFloat(markEntry.practicalMarks) || 0;
+        } else if (markEntry.practical_marks !== undefined && markEntry.practical_marks !== null) {
+          rawPr = parseFloat(markEntry.practical_marks) || 0;
+        }
+      }
+    }
+
+    const finalTh = rawTh;
+    const finalPr = rawPr;
+    totalMarks += (finalTh + finalPr);
+
+    const thPercentage = thFull > 0 ? (finalTh / thFull) * 100 : 0;
+    const prPercentage = prFull > 0 ? (finalPr / prFull) * 100 : 0;
+
+    let thPass = thFull > 0 ? thPercentage >= 35 : true;
+    let prPass = prFull > 0 ? prPercentage >= 35 : true;
+
+    let thGradeData = getGradeFromPercentage(thPercentage);
+    let prGradeData = getGradeFromPercentage(prPercentage);
+    if (!thPass) thGradeData = { grade: 'NG', point: 0.0, remark: 'Not Graded' };
+    if (!prPass) prGradeData = { grade: 'NG', point: 0.0, remark: 'Not Graded' };
+    if (!thPass || (prFull > 0 && !prPass)) ngCount++;
+
+    const totalFull = thFull + prFull;
+    const totalScore = finalTh + finalPr;
+    const totalPercentage = totalFull > 0 ? (totalScore / totalFull) * 100 : 0;
+
+    let finalGradeData;
+    if (!thPass || (prFull > 0 && !prPass)) {
+      finalGradeData = { grade: 'NG', point: 0.0, remark: 'Not Graded' };
+    } else {
+      finalGradeData = getGradeFromPercentage(totalPercentage);
+      finalGradeData.remark = getGradeFromPoint(finalGradeData.point).remark;
+    }
+
+    const totalCh = thCh + prCh;
+    if (totalCh > 0) {
+      totalGradePoints += (finalGradeData.point * totalCh);
+      totalCreditHours += totalCh;
+    }
+
+    evaluatedSubjects.push({
+      subject: sub,
+      thFull,
+      prFull,
+      thCh,
+      prCh,
+      totalCh,
+      finalTh,
+      finalPr,
+      totalScore,
+      totalFull,
+      thPercentage,
+      prPercentage,
+      totalPercentage,
+      thGradeData,
+      prGradeData,
+      finalGradeData
+    });
+  }
+
+  const isNG = ngCount > 3;
+  const gpa = isNG ? 'NG' : (totalCreditHours > 0 ? (totalGradePoints / totalCreditHours).toFixed(2) : '0.00');
+
+  return {
+    student,
+    exam,
+    isMid,
+    hidePractical,
+    evaluatedSubjects,
+    totalGradePoints,
+    totalCreditHours,
+    totalMarks,
+    ngCount,
+    isNG,
+    gpa
+  };
+}
+window.calculateStudentTermResult = calculateStudentTermResult;
+
+/**
+ * Calculates rankings across students in a class.
+ */
+export function getClassRankings(students, exam, classSubjects, marksMap) {
+  const rankings = [];
+  for (const s of (students || [])) {
+    const sMarks = marksMap[s.id] || [];
+    const evalRes = calculateStudentTermResult(s, exam, classSubjects, sMarks);
+    const numGpa = evalRes.isNG ? 0 : parseFloat(evalRes.gpa);
+    rankings.push({
+      studentId: s.id,
+      gpa: numGpa,
+      totalMarks: evalRes.totalMarks,
+      isNG: evalRes.isNG
+    });
+  }
+
+  rankings.sort((a, b) => {
+    if (a.isNG !== b.isNG) return a.isNG ? 1 : -1;
+    if (Math.abs(b.gpa - a.gpa) > 0.001) return b.gpa - a.gpa;
+    return b.totalMarks - a.totalMarks;
+  });
+
+  const rankMap = {};
+  let currentRank = 1;
+  for (let i = 0; i < rankings.length; i++) {
+    if (i > 0 && 
+        Math.abs(rankings[i].gpa - rankings[i-1].gpa) < 0.001 && 
+        Math.abs(rankings[i].totalMarks - rankings[i-1].totalMarks) < 0.001) {
+      rankMap[rankings[i].studentId] = rankMap[rankings[i-1].studentId];
+    } else {
+      rankMap[rankings[i].studentId] = currentRank;
+    }
+    currentRank++;
+  }
+  return rankMap;
+}
+window.getClassRankings = getClassRankings;
+
+/**
+ * Build authentic GradeSheet HTML matching Result Software layout and design.
+ */
+export function buildGradeSheetHTML(evalResult, options = {}) {
+  const { student, exam, hidePractical, evaluatedSubjects, gpa, isNG, totalCreditHours } = evalResult;
+  const profile = options.profile || {
+    name: 'HOLY GARDEN ENGLISH SECONDARY SCHOOL',
+    address: 'Byasi, Bhaktapur-2, Nepal',
+    estd: '1992',
+    slogan: 'Education is the bulwark of the nation',
+    logo: 'eduscore/logo.png',
+    headTeacher: 'Shree Krishna Suwal'
+  };
+
+  const presentDays = options.presentDays !== undefined ? options.presentDays : '-';
+  const totalWorkingDays = options.totalWorkingDays !== undefined ? options.totalWorkingDays : '-';
+  const publishDate = options.publishDate || exam?.publishDate || exam?.examDate || '';
+  const classTeacherName = options.classTeacherName || '';
+  const rank = options.rank || '-';
+  const academicYear = options.academicYear || profile.academicYear || '';
+  const examName = exam?.name || exam?.term || 'Terminal Examination';
+
+  let tbodyHtml = '';
+  let sn = 1;
+
+  for (const item of evaluatedSubjects) {
+    const subName = item.subject.name || item.subject.subject || '';
+    if (hidePractical) {
+      tbodyHtml += `
+        <tr>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${sn++}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: left; color: black;">${subName}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.totalCh}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.finalGradeData.grade}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;"><strong>${item.finalGradeData.grade}</strong></td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.finalGradeData.point.toFixed(2)}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.finalGradeData.remark}</td>
+        </tr>`;
+    } else {
+      tbodyHtml += `
+        <tr>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${sn++}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: left; color: black;">${subName}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.thCh}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.prCh}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.thFull > 0 ? item.thGradeData.grade : '-'}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.prFull > 0 ? item.prGradeData.grade : '-'}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;"><strong>${item.finalGradeData.grade}</strong></td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.finalGradeData.point.toFixed(2)}</td>
+          <td style="border: 1px solid #555; padding: 5px 6px; text-align: center; color: black;">${item.finalGradeData.remark}</td>
+        </tr>`;
+    }
+  }
+
+  const thBase = 'border: 1px solid #555; padding: 5px 6px; text-align: center; color: #1e3a5f; background: #e8eef5; font-weight: bold; font-size: 12px;';
+  const tableHeaderHtml = hidePractical ? `
+    <thead>
+      <tr>
+        <th style="${thBase} width: 35px;">S.N.</th>
+        <th style="${thBase}">Subjects</th>
+        <th style="${thBase}">Credit Hour</th>
+        <th style="${thBase}">Obtained Grade</th>
+        <th style="${thBase}">Final Grade</th>
+        <th style="${thBase}">Grade Point</th>
+        <th style="${thBase}">Remarks</th>
+      </tr>
+    </thead>
+  ` : `
+    <thead>
+      <tr>
+        <th rowspan="2" style="${thBase} width: 35px;">S.N.</th>
+        <th rowspan="2" style="${thBase}">Subjects</th>
+        <th colspan="2" style="${thBase}">Credit Hour</th>
+        <th colspan="2" style="${thBase}">Obtained Grade</th>
+        <th rowspan="2" style="${thBase}">Final Grade</th>
+        <th rowspan="2" style="${thBase}">Grade Point</th>
+        <th rowspan="2" style="${thBase}">Remarks</th>
+      </tr>
+      <tr>
+        <th style="${thBase}">TH</th>
+        <th style="${thBase}">PR</th>
+        <th style="${thBase}">TH</th>
+        <th style="${thBase}">PR</th>
+      </tr>
+    </thead>
+  `;
+
+  const isStatusNg = Boolean(isNG) || String(gpa).toUpperCase() === 'NG' || String(gpa) === '0.00' || Number(gpa) === 0;
+  const gpaDisplay = isStatusNg && String(gpa) === '0.00' ? 'NG' : gpa;
+  const schoolNameLen = (profile.name || '').trim().length;
+  const gsSchoolFontSize = schoolNameLen > 42 ? '20px' : (schoolNameLen > 38 ? '22.5px' : '24.5px');
+  const gsSchoolLetterSpacing = schoolNameLen > 38 ? '0.3px' : '0.6px';
+
+  return `
+    <div class="grade-sheet" style="background: white; color: black; padding: 4mm; border: 4px double #1e3a5f; width: 210mm; min-height: 280mm; height: auto; box-sizing: border-box; margin: 0 auto; position: relative; font-family: 'Times New Roman', serif;">
+        <div class="grade-sheet-inner" style="border: 1px solid #1e3a5f; padding: 6mm; height: auto; box-sizing: border-box; display: flex; flex-direction: column; position: relative; z-index: 0;">
+            ${profile.logo ? `<img src="${profile.logo}" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 65%; max-width: 500px; opacity: 0.08; z-index: -1; pointer-events: none; object-fit: contain;">` : ''}
+            ${profile.slogan ? `<div style="text-align:center; font-style:italic; font-size:12px; margin-bottom:6px; color:#555;">"${profile.slogan}"</div>` : ''}
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 12px;">
+                <div style="width: 80px; flex-shrink: 0;">${profile.logo ? `<img src="${profile.logo}" style="width:80px; height:80px; object-fit:contain;">` : '<div style="width:80px; height:80px; border: 1px solid #ccc; display:flex; align-items:center; justify-content:center; color:#999; font-size:11px; border-radius:4px;">Logo</div>'}</div>
+                <div style="text-align:center; flex:1; padding-left: 8px; min-width: 0;">
+                    <h1 style="font-size:${gsSchoolFontSize}; color:#1e3a5f; margin:0 0 4px 0; text-transform:uppercase; letter-spacing:${gsSchoolLetterSpacing}; white-space:nowrap;" class="school-name-single-line">${profile.name}</h1>
+                    <p style="font-size:14px; color:#333; margin:0;">${profile.address}</p>
+                    ${profile.estd ? `<p style="font-size:11px; margin-top:4px; color:#666;">Estd: ${profile.estd}</p>` : ''}
+                </div>
+            </div>
+            <div style="text-align:center; margin-bottom: 10px; border-top:1px solid #ccc; border-bottom:1px solid #ccc; padding:5px 0;">
+                <h2 style="font-size: 18px; letter-spacing:2px; color:#1e3a5f; margin:0;">GRADE-SHEET</h2>
+                <h3 style="font-size: 14px; margin:4px 0 0 0; color:#444;">${examName}${academicYear ? ' - ' + academicYear : ''}</h3>
+            </div>
+            <div style="margin-bottom:10px; color:black; font-size: 13px; line-height: 1.5;">
+                <div style="display:flex;"><div style="flex:1;">THE GRADE SECURED BY: <strong style="font-size:15px; text-decoration:underline;">${student?.name || '-'}</strong></div><div style="flex:1; text-align:right;">DATE OF BIRTH: <strong>${student?.dob || student?.date_of_birth || student?.DOB || '-'}</strong></div></div>
+                <div style="display:flex;"><div style="flex:1;">ROLL NUMBER: <strong>${student?.rollNo || student?.roll_no || student?.roll || '-'}</strong></div><div style="flex:1; text-align:right;">CLASS: <strong>${student?.class || student?.class_name || '-'}</strong></div></div>
+                <div style="display:flex;"><div style="flex:1;">Working Days: <strong>${totalWorkingDays}</strong></div><div style="flex:1; text-align:right;">Present Days: <strong>${presentDays}</strong></div></div>
+            </div>
+
+            <table class="grade-sheet-table" style="width:100%; border-collapse:collapse; margin-bottom: 10px; font-size:13px;">
+                ${tableHeaderHtml}
+                <tbody>${tbodyHtml}</tbody>
+            </table>
+
+            <div style="margin: 12px 0 10px 0; color:black; background:#f0f4f8; padding:6px 12px; border-radius:4px; border-left:3px solid #1e3a5f; display:flex; justify-content:space-between; align-items:center;">
+                <h3 style="font-size:15px; margin:0;"><strong>Grade Point Average (GPA):</strong> ${gpaDisplay}</h3>
+                <h3 style="font-size:15px; margin:0; color:#b91c1c;"><strong>Rank:</strong> ${rank}</h3>
+            </div>
+
+            <div style="font-size: 10px; margin-bottom: 10px; color: #333; border: 1px solid #ddd; padding: 8px 10px; border-radius:4px; background:#fafafa;">
+                <strong>Grading System (NEB Directive 2078/2082):</strong><br>
+                A+ (Outstanding): 90-100% (4.0) | A (Excellent): 80-89% (3.6) | B+ (Very Good): 70-79% (3.2) | B (Good): 60-69% (2.8)<br>
+                C+ (Satisfactory): 50-59% (2.4) | C (Acceptable): 40-49% (2.0) | D (Basic): 35-39% (1.6) | NG (Not Graded): Below 35%
+            </div>
+            
+            <div style="display:flex; justify-content:space-between; color:black; margin-top: 55px; font-size:13px; align-items:flex-end; padding-bottom: 2px;">
+                <div style="text-align:center;"><div style="border-top: 1px solid black; padding-top:2px; min-width:160px; white-space: nowrap;">Class Teacher</div><div style="padding-top:5px;"><strong>${classTeacherName}</strong></div></div>
+                <div style="text-align:center; padding-bottom: 5px;">Date: ${publishDate}</div>
+                <div style="text-align:center;"><div style="border-top: 1px solid black; padding-top:2px; min-width:160px; white-space: nowrap;">Head Teacher / Principal</div><div style="padding-top:5px;"><strong>${profile.headTeacher || ''}</strong></div></div>
+            </div>
+        </div>
+    </div>`;
+}
+window.buildGradeSheetHTML = buildGradeSheetHTML;
 
 /**
  * Returns true if a subject for a given class+term has a practical component.
  */
 export function hasSubjectPractical(subjectName, className, termName) {
-  const isMid = termName && String(termName).toLowerCase().includes('mid');
+  const isMid = isMidTermExam(termName);
   if (isMid) return false; // Mid-term: no practicals
+
+  if (className) {
+    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim();
+    if (['PG', 'Nursery', 'LKG', 'UKG', '1'].includes(cleanCls)) {
+      return false; // Pre-Primary and Grade 1 never have practicals
+    }
+  }
+
   const preset = getCDCSubjectPreset(subjectName, className);
   if (preset) return preset.prFM > 0;
   // Fallback
@@ -1724,6 +2677,13 @@ export function normalizeAttendanceRecord(record) {
   };
 }
 window.normalizeAttendanceRecord = normalizeAttendanceRecord;
+export function expandPrePrimarySubjects(subjects, className) {
+  if (!Array.isArray(subjects)) return [];
+  // Match Result standalone app: keep assigned/recorded Pre-Primary subjects without injecting extra oral subjects.
+  return [...subjects];
+}
+window.expandPrePrimarySubjects = expandPrePrimarySubjects;
+
 export function safeParseAssignments(v114) {
   if (!v114) {
     return [];
@@ -1737,15 +2697,37 @@ export function safeParseAssignments(v114) {
     if (v115 && v115.assignments && Array.isArray(v115.assignments)) {
       v116 = v115.assignments;
     } else if (Array.isArray(v115)) {
-      v116 = v115.map(v117 => ({
-        className: v117,
-        isHomeroom: true,
-        subjects: []
-      }));
+      v116 = v115.map(v117 => {
+        if (typeof v117 === "string") {
+          return {
+            className: v117,
+            isHomeroom: true,
+            subjects: []
+          };
+        }
+        return v117;
+      });
     }
     v116.forEach(v118 => {
       if (v118.subjects && Array.isArray(v118.subjects)) {
-        v118.subjects = [...new Set(v118.subjects.map(v119 => normalizeSubjectName(v119)))];
+        const normalized = [...new Set(v118.subjects.map(v119 => normalizeSubjectName(v119)))];
+        v118.subjects = expandPrePrimarySubjects(normalized, v118.className);
+      }
+      // Normalize extra class attributes across formats
+      if (v118.extraClass && (v118.extraClass.isExtraClassTeacher || v118.extraClass.subject)) {
+        v118.isExtraClassTeacher = true;
+        if (!v118.extraClassSubjects) {
+          v118.extraClassSubjects = [v118.extraClass.subject || "Optional Mathematics"];
+        }
+      }
+      if (v118.extraClasses && Array.isArray(v118.extraClasses) && v118.extraClasses.length > 0) {
+        v118.isExtraClassTeacher = true;
+        if (!v118.extraClassSubjects) {
+          v118.extraClassSubjects = v118.extraClasses.map(e => e.subject || e);
+        }
+      }
+      if (v118.extraClassSubjects && Array.isArray(v118.extraClassSubjects) && v118.extraClassSubjects.length > 0) {
+        v118.isExtraClassTeacher = true;
       }
     });
     return v116;
@@ -1770,6 +2752,36 @@ export const getTeacherAssignments = () => {
     };
   }
   const v122 = safeParseAssignments(v121.assigned_classes);
+
+  // Cross-reference with cached relational extra_class_assignments
+  try {
+    const cachedEa = localStorage.getItem("cache_extra_class_assignments");
+    if (cachedEa && v121 && v121.id) {
+      const eaList = JSON.parse(cachedEa);
+      const myEa = eaList.filter(a => a.teacher_id === v121.id);
+      if (myEa.length > 0) {
+        myEa.forEach(ea => {
+          const match = v122.find(a => a.className === ea.class);
+          if (match) {
+            match.isExtraClassTeacher = true;
+            if (!match.extraClassSubjects) match.extraClassSubjects = [];
+            if (ea.subject && !match.extraClassSubjects.includes(ea.subject)) {
+              match.extraClassSubjects.push(ea.subject);
+            }
+          } else {
+            v122.push({
+              className: ea.class,
+              isHomeroom: false,
+              subjects: [],
+              isExtraClassTeacher: true,
+              extraClassSubjects: [ea.subject]
+            });
+          }
+        });
+      }
+    }
+  } catch (e) {}
+
   return {
     isAdmin: false,
     assignments: v122,
@@ -1821,11 +2833,52 @@ export async function saveExcel(v123, v124) {
     }
   } catch (v132) {
     console.error("Export failed", v132);
-    XLSX.writeFile(v123, v124);
-    toast("Exported as " + v124, 4000);
-    return v124;
+    if (typeof XLSX !== "undefined" && XLSX && typeof XLSX.writeFile === "function") {
+      try {
+        XLSX.writeFile(v123, v124);
+        toast("Exported as " + v124, 4000);
+        return v124;
+      } catch (_fbErr) {}
+    }
+    toast("Export failed: " + (v132?.message || "Excel library unavailable"), 4000);
+    return null;
   }
 }
+
+export async function callGlmCompletion(payload = {}) {
+  const { data: sessData } = await v1.auth.getSession().catch(() => ({ data: { session: null } }));
+  const accessToken = sessData?.session?.access_token;
+  const runtimeKey = (window.GLM_API_KEY || localStorage.getItem("hg_glm_api_key") || "").trim();
+
+  if (accessToken && typeof SUPABASE_URL !== "undefined" && SUPABASE_URL) {
+    const proxyRes = await fetch(`${SUPABASE_URL}/functions/v1/glm-proxy`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${accessToken}`,
+        ...(typeof SUPABASE_ANON_KEY !== "undefined" && SUPABASE_ANON_KEY ? { "apikey": SUPABASE_ANON_KEY } : {})
+      },
+      body: JSON.stringify(payload)
+    });
+    if (proxyRes.ok || !runtimeKey) {
+      return proxyRes;
+    }
+  }
+  if (!runtimeKey) {
+    throw new Error("AI proxy unavailable and no runtime GLM_API_KEY configured.");
+  }
+  const endpoint = payload.endpoint || "https://open.bigmodel.cn/api/paas/v4/chat/completions";
+  const { endpoint: _ep, ...rest } = payload;
+  return fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${runtimeKey}`
+    },
+    body: JSON.stringify(rest)
+  });
+}
+window.callGlmCompletion = callGlmCompletion;
 window.openModal = openModal;
 window.closeModal = closeModal;
 window.logout = logout;
@@ -1969,18 +3022,52 @@ window.switchStudentSubTab = async function (v149, v150) {
     v151.innerHTML = "<div class=\"info-panel\">Loading regular navigation data configurations...</div>";
   }
 };
-window.formatParentsName = function(parentsStr) {
-  if (!parentsStr) return "-";
+window.formatParentsName = function(parentsStr, fallback = "") {
+  if (!parentsStr || String(parentsStr).trim() === "-") return fallback;
   if (typeof parentsStr === 'string' && parentsStr.trim().startsWith("{")) {
     try {
       const details = JSON.parse(parentsStr);
       const names = [];
-      if (details.fatherName) names.push(details.fatherName);
-      if (details.motherName) names.push(details.motherName);
-      return names.join(" & ") || "-";
+      if (details.fatherName && String(details.fatherName).trim() && String(details.fatherName).trim() !== "-") {
+        names.push(String(details.fatherName).trim());
+      }
+      if (details.motherName && String(details.motherName).trim() && String(details.motherName).trim() !== "-") {
+        names.push(String(details.motherName).trim());
+      }
+      return names.join(" & ") || fallback;
     } catch(e) {}
   }
-  return parentsStr;
+  return String(parentsStr).trim();
+};
+
+window.syncParentsFromMain = function(mainVal) {
+  const clean = (mainVal || "").trim();
+  const dfn = document.getElementById("dfn");
+  const dmn = document.getElementById("dmn");
+  if (!dfn) return;
+  if (!clean || clean === "-") {
+    dfn.value = "";
+    if (dmn) dmn.value = "";
+    return;
+  }
+  const parts = clean.split(/\s*(?:&|and|,|\/)\s*/i);
+  dfn.value = parts[0] ? parts[0].trim() : "";
+  if (dmn) {
+    dmn.value = parts.length >= 2 ? parts.slice(1).join(" & ").trim() : "";
+  }
+};
+
+window.syncParentsToMain = function() {
+  const dfn = document.getElementById("dfn");
+  const dmn = document.getElementById("dmn");
+  const fp = document.getElementById("fp");
+  if (!fp) return;
+  const fName = dfn ? dfn.value.trim() : "";
+  const mName = dmn ? dmn.value.trim() : "";
+  const names = [];
+  if (fName && fName !== "-") names.push(fName);
+  if (mName && mName !== "-") names.push(mName);
+  fp.value = names.join(" & ");
 };
 
 window.getCasDetailsCollapsible = function(parentsStr) {
@@ -1996,7 +3083,7 @@ window.getCasDetailsCollapsible = function(parentsStr) {
     try {
       details = Object.assign(details, JSON.parse(parentsStr));
     } catch(e) {}
-  } else if (parentsStr) {
+  } else if (parentsStr && parentsStr.trim() !== "-") {
     const parts = parentsStr.split(/\s*(?:&|and|,|\/)\s*/i);
     if (parts.length >= 2) {
       details.fatherName = parts[0];
@@ -2004,6 +3091,11 @@ window.getCasDetailsCollapsible = function(parentsStr) {
     } else {
       details.fatherName = parentsStr;
     }
+  }
+
+  // Clean any "-" placeholders
+  for (const k in details) {
+    if (details[k] === "-") details[k] = "";
   }
 
   return `
@@ -2018,7 +3110,7 @@ window.getCasDetailsCollapsible = function(parentsStr) {
         
         <div class="form-group" style="margin-bottom:0.5rem;">
           <label class="form-label" style="font-size:0.75rem; margin-bottom:0.2rem;">Father's Name</label>
-          <input class="form-input" id="dfn" value="${escapeHtml(details.fatherName)}" placeholder="Father's full name">
+          <input class="form-input" id="dfn" value="${escapeHtml(details.fatherName)}" oninput="window.syncParentsToMain()" placeholder="Father's full name">
         </div>
         <div class="form-group" style="margin-bottom:0.5rem;">
           <label class="form-label" style="font-size:0.75rem; margin-bottom:0.2rem;">Father's Occupation</label>
@@ -2031,7 +3123,7 @@ window.getCasDetailsCollapsible = function(parentsStr) {
         
         <div class="form-group" style="margin-bottom:0.5rem;">
           <label class="form-label" style="font-size:0.75rem; margin-bottom:0.2rem;">Mother's Name</label>
-          <input class="form-input" id="dmn" value="${escapeHtml(details.motherName)}" placeholder="Mother's full name">
+          <input class="form-input" id="dmn" value="${escapeHtml(details.motherName)}" oninput="window.syncParentsToMain()" placeholder="Mother's full name">
         </div>
         <div class="form-group" style="margin-bottom:0.5rem;">
           <label class="form-label" style="font-size:0.75rem; margin-bottom:0.2rem;">Mother's Occupation</label>
@@ -2063,7 +3155,7 @@ window.getCasDetailsCollapsible = function(parentsStr) {
         </div>
         <div class="form-group" style="margin-bottom:0.5rem;">
           <label class="form-label" style="font-size:0.75rem; margin-bottom:0.2rem;">Admission Date (भर्ना मिति)</label>
-          <input class="form-input" id="dad" value="${escapeHtml(details.admissionDate)}" placeholder="e.g. 2078 Baishakh 05">
+          <input class="form-input nepali-date-picker" id="dad" value="${escapeHtml(details.admissionDate)}" placeholder="e.g. 2078 Baishakh 05">
         </div>
 
         <div style="font-weight:700; font-size:0.8rem; border-bottom:1px solid #e2e8f0; padding-bottom:0.25rem; margin-top:0.5rem; color:#1e293b;">🏥 Health details (२. स्वास्थ्यसम्बन्धी विवरण)</div>
@@ -2094,12 +3186,19 @@ window.serializeCasDetails = function(fallbackParents) {
     "dfn", "dfo", "dfm", "dmn", "dmo", "dmm", "dha", "dad", 
     "dmt", "dhl", "dnp", "dwt", "dht", "dsd", "ddb"
   ];
+  const fpEl = document.getElementById("fp");
+  let mainParentsVal = (fpEl ? fpEl.value : (fallbackParents || "")).trim();
+  if (mainParentsVal === "-") mainParentsVal = "";
+
+  const dfnEl = document.getElementById("dfn");
+  const dmnEl = document.getElementById("dmn");
+
   const hasDetailedFields = ids.some(id => {
     const el = document.getElementById(id);
-    return el && el.value.trim() !== "";
+    return el && el.value.trim() !== "" && el.value.trim() !== "-";
   });
 
-  if (hasDetailedFields) {
+  if (hasDetailedFields || mainParentsVal) {
     const details = {};
     ids.forEach(id => {
       const el = document.getElementById(id);
@@ -2111,12 +3210,34 @@ window.serializeCasDetails = function(fallbackParents) {
           dmt: "motherTongue", dhl: "homeLanguage", dnp: "nepaliProficiency",
           dwt: "weight", dht: "height", dsd: "specialDisease", ddb: "disability"
         };
-        details[keyMap[id]] = el.value.trim();
+        const val = el.value.trim();
+        details[keyMap[id]] = (val === "-" ? "" : val);
       }
     });
+
+    // If main parents input has a value, ensure fatherName & motherName match
+    if (mainParentsVal) {
+      const parts = mainParentsVal.split(/\s*(?:&|and|,|\/)\s*/i);
+      details.fatherName = parts[0] ? parts[0].trim() : (details.fatherName || "");
+      if (parts.length >= 2) {
+        details.motherName = parts.slice(1).join(" & ").trim();
+      } else if (!dmnEl || !dmnEl.value.trim() || dmnEl.value.trim() === "-") {
+        details.motherName = "";
+      }
+    } else if (fpEl && mainParentsVal === "") {
+      // Main parent input was explicitly cleared
+      details.fatherName = "";
+      details.motherName = "";
+    }
+
+    const hasAnyField = Object.values(details).some(v => v !== "");
+    if (!hasAnyField) {
+      return "";
+    }
     return JSON.stringify(details);
   }
-  return fallbackParents || "";
+
+  return mainParentsVal || "";
 };
 
 export function getClassLevel(className) {

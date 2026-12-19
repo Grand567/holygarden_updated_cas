@@ -1,5 +1,5 @@
 import v1 from "./supabase.js";
-import { validateSession, openModal, closeModal, toast, logout, escapeHtml, CLASS_OPTIONS, DEFAULT_SUBJECTS, getLocalToday, initNepaliDatePicker, sortClassList, formatDateLabel, sortStudentsList } from "./shared.js";
+import { validateSession, openModal, closeModal, toast, logout, escapeHtml, CLASS_OPTIONS, DEFAULT_SUBJECTS, getLocalToday, initNepaliDatePicker, sortClassList, formatDateLabel, sortStudentsList, getSubjectFullMarks } from "./shared.js";
 window.supabaseClient = v1;
 window.supabase = v1;
 window.currentUser = null;
@@ -49,14 +49,13 @@ async function initAdminApp() {
     const v7 = await validateSession();
     if (!v7) {
       hideSplashScreen();
-      window.location.href = "login.html";
       return;
     }
     window.currentUser = v7.user;
     const v8 = window.currentUserProfile;
     if (!v8 || (v8.role || '').toLowerCase().trim() !== "admin") {
       hideSplashScreen();
-      window.location.href = "login.html";
+      window.location.replace("login.html");
       return;
     }
     initializeUI();
@@ -185,7 +184,13 @@ window.loadInitialData = async function (v22 = false) {
     if (v23 === "parents") {
       window.renderParents();
     }
-    Promise.allSettled([window.loadAttendanceData(v22), loadParents(v22), window.loadAdminNotices ? window.loadAdminNotices(v22) : Promise.resolve(), window.loadSentMessages ? window.loadSentMessages(v22) : Promise.resolve()]);
+    Promise.allSettled([
+      window.loadAttendanceData(v22), 
+      loadParents(v22), 
+      window.loadAdminExtraClassesData ? window.loadAdminExtraClassesData() : Promise.resolve(),
+      window.loadAdminNotices ? window.loadAdminNotices(v22) : Promise.resolve(), 
+      window.loadSentMessages ? window.loadSentMessages(v22) : Promise.resolve()
+    ]);
   } catch (v24) {
     console.error("Error loading data:", v24);
     throw v24;
@@ -234,6 +239,7 @@ window.switchTab = function (v29, v30 = true) {
       practicalmarks: "admin-more",
       cas: "admin-more",
       portfolios: "admin-more",
+      extraclasses: "admin-more",
       more: "admin-more",
       eduscore: "admin-more"
     };
@@ -256,6 +262,7 @@ window.switchTab = function (v29, v30 = true) {
     messages: "Broadcast Targeted Messages",
     reports: "Bulk Reports & Exports",
     complaints: "Parent Complaints & Feedback",
+    extraclasses: "Extra Classes & Weekend Tests",
     more: "Administrative Hub",
     eduscore: "EduScore Sync Portal"
   };
@@ -270,7 +277,7 @@ window.switchTab = function (v29, v30 = true) {
   const targetTabEl = document.getElementById("tab-" + v29);
   if (targetTabEl) {
     targetTabEl.classList.add("active");
-  } else {
+  } else if (v29 !== "extraclasses") {
     console.warn("Tab container not found: #tab-" + v29);
   }
 
@@ -279,6 +286,8 @@ window.switchTab = function (v29, v30 = true) {
   if (modalOverlay && modalOverlay.classList.contains("open")) {
     modalOverlay.classList.remove("open");
   }
+  document.body.classList.remove("modal-open");
+  window.isModalTriggeredPopstate = false;
 
   // Scroll content to top
   const mainContent = document.getElementById("main-content");
@@ -311,6 +320,9 @@ window.switchTab = function (v29, v30 = true) {
     } else if (v29 === "teachers") {
       loadTeachers();
       window.renderTeachers();
+      if (window.loadAdminExtraClassesData) {
+        window.loadAdminExtraClassesData();
+      }
     } else if (v29 === "notices") {
       window.loadAdminNotices();
     } else if (v29 === "messages") {
@@ -340,6 +352,30 @@ window.switchTab = function (v29, v30 = true) {
       if (window.initPortfoliosView) {
         window.initPortfoliosView();
       }
+    } else if (v29 === "extraclasses") {
+      window.switchTab("teachers");
+      if (window.switchTeacherSubTab) {
+        window.switchTeacherSubTab("tests");
+      }
+    } else if (v29 === "eduscore") {
+      const syncEduScoreFrame = () => {
+        const frame = document.getElementById("eduscore-frame");
+        if (!frame || !frame.contentWindow) return false;
+        if (window.supabase) frame.contentWindow.supabase = window.supabase;
+        if (typeof frame.contentWindow.injectEMISData === "function" && allStudents && allStudents.length > 0) {
+          const formattedSubs = (allSubjects || []).map(s => typeof s === "string" ? { id: s, name: s } : s).filter(s => s && s.class && s.name);
+          const profileData = { name: "HOLY GARDEN ENGLISH SECONDARY SCHOOL", address: "Byasi, Bhaktapur-2, Nepal", estd: "1992", slogan: "Education is the bulwark of the nation", headTeacher: "Shree Krishna Suwal" };
+          frame.contentWindow.injectEMISData(allStudents, [], formattedSubs, [], profileData).catch(() => {});
+          return true;
+        }
+        return false;
+      };
+      setTimeout(() => {
+        if (!syncEduScoreFrame()) {
+          const frame = document.getElementById("eduscore-frame");
+          frame?.addEventListener("load", () => { syncEduScoreFrame(); }, { once: true });
+        }
+      }, 400);
     }
   } catch (tabErr) {
     console.error("Error activating tab " + v29 + ":", tabErr);
@@ -349,6 +385,25 @@ window.switchTab = function (v29, v30 = true) {
     window.initNepaliDatePicker(".nepali-date-picker");
   }
 };
+
+window.portalHandleBack = function () {
+  const activeTabEl = document.querySelector(".tab-content.active");
+  const activeTab = activeTabEl ? activeTabEl.id.replace("tab-", "") : "";
+  if (activeTab && activeTab !== "dashboard") {
+    const moreSubTabs = [
+      "teachers", "parents", "notices", "messages", "leave", "complaints",
+      "lessonplans", "portfolios", "cas", "practicalmarks", "reports", "activity", "eduscore"
+    ];
+    if (moreSubTabs.includes(activeTab)) {
+      window.switchTab("more", false);
+    } else {
+      window.switchTab("dashboard", false);
+    }
+    return true;
+  }
+  return false;
+};
+
 window.addEventListener("popstate", v37 => {
   if (window.ignoreNextPopstate) {
     window.ignoreNextPopstate = false;
@@ -406,11 +461,14 @@ async function loadTeachers(v47 = false) {
       }
     }
     const v50 = await window.fetchAllPaginated((s, e) => v1.from("profiles").select("*").eq("role", "teacher").range(s, e));
-    const v51 = null;
-    allTeachers = v50 || [];
-    lastFetch[v48] = v49;
-    localStorage.setItem("cache_teachers", JSON.stringify(allTeachers));
-    window.renderTeachers();
+    if (v50 && v50.length > 0) {
+      allTeachers = v50;
+      lastFetch[v48] = v49;
+      localStorage.setItem("cache_teachers", JSON.stringify(allTeachers));
+      window.renderTeachers();
+    } else if (allTeachers.length === 0) {
+      window.renderTeachers();
+    }
   } catch (v53) {
     console.error("Error in loadTeachers:", v53);
   }
@@ -428,6 +486,7 @@ window.renderTeachers = function () {
   }
   v54.innerHTML = v56.map(v58 => {
     let v59 = "No classes assigned";
+    let isExtraTeacherOverall = false;
     try {
       if (v58.assigned_classes) {
         const v60 = typeof v58.assigned_classes === "string" ? JSON.parse(v58.assigned_classes) : v58.assigned_classes;
@@ -437,7 +496,20 @@ window.renderTeachers = function () {
           v59 = v60.assignments.map(v61 => {
             const v62 = v61.isHomeroom ? " (Homeroom)" : "";
             const v63 = v61.subjects && v61.subjects.length > 0 ? " [" + v61.subjects.join(", ") + "]" : "";
-            return "" + v61.className + v62 + v63;
+            let vEC = "";
+            let ecSubs = [];
+            if (Array.isArray(v61.extraClassSubjects) && v61.extraClassSubjects.length > 0) {
+              ecSubs = v61.extraClassSubjects;
+            } else if (Array.isArray(v61.extraClasses) && v61.extraClasses.length > 0) {
+              ecSubs = v61.extraClasses.map(e => e.subject || e);
+            } else if (v61.extraClass && v61.extraClass.isExtraClassTeacher) {
+              ecSubs = [v61.extraClass.subject || "Assigned"];
+            }
+            if (ecSubs.length > 0 || v61.isExtraClassTeacher) {
+              isExtraTeacherOverall = true;
+              vEC = " • ⚡ Extra: " + (ecSubs.length > 0 ? ecSubs.join(", ") : "Assigned");
+            }
+            return "" + v61.className + v62 + v63 + vEC;
           }).join(" | ");
         }
       }
@@ -445,10 +517,154 @@ window.renderTeachers = function () {
       console.warn("Class parse error", v64);
       v59 = String(v58.assigned_classes);
     }
-    return "\n            <div class=\"card\" style=\"display: block; position: relative; padding-right: 3rem; cursor: pointer;\" onclick=\"window.openEditTeacherForm('" + v58.id + "')\">\n                <h3 style=\"margin-bottom: 0.35rem; color: var(--primary);\">" + escapeHtml(v58.full_name || "Teacher") + "</h3>\n                " + (v58.mobile ? "<div style=\"font-size:0.78rem;color:var(--text-muted);margin-bottom:0.25rem;display:flex;align-items:center;gap:0.3rem;\"><i data-lucide=\"phone\" style=\"width:12px;height:12px;\"></i>" + escapeHtml(v58.mobile) + "</div>" : "") + "\n                " + (v58.description ? "<div style=\"font-size:0.78rem;color:var(--text-muted);margin-bottom:0.4rem;font-style:italic;\">" + escapeHtml(v58.description) + "</div>" : "") + "\n                <div style=\"font-size: 0.8rem; color: var(--text-main); line-height: 1.5; padding-top:0.35rem; border-top:1px solid var(--border); margin-top:0.35rem;\">\n                    <span style=\"font-size:0.7rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;\">Classes: </span>\n                    " + escapeHtml(v59) + "\n                </div>\n                <button class=\"btn btn-icon\" onclick=\"event.stopPropagation(); window.deleteTeacher('" + v58.id + "')\" \n                    style=\"position: absolute; top: 1rem; right: 1rem; color: var(--error); background: var(--error-light); width: 32px; height: 32px; padding: 0;\">\n                    <i data-lucide=\"trash-2\" style=\"width: 16px; height: 16px;\"></i>\n                </button>\n            </div>\n        ";
+    if (!isExtraTeacherOverall && (allExtraClassAssignments || []).some(a => a.teacher_id === v58.id)) {
+      isExtraTeacherOverall = true;
+    }
+    return "\n            <div class=\"card\" style=\"display: block; position: relative; padding-right: 3rem; cursor: pointer;\" onclick=\"window.openEditTeacherForm('" + v58.id + "')\">\n                <div style=\"display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom: 0.35rem;\">\n                    <h3 style=\"margin:0; color: var(--primary);\">" + escapeHtml(v58.full_name || "Teacher") + "</h3>\n                    " + (isExtraTeacherOverall ? "<span class=\"badge\" style=\"background:#fef3c7; color:#b45309; font-size:0.7rem; font-weight:700; padding:2px 7px; border-radius:6px;\">⚡ Extra Class Teacher</span>" : "") + "\n                </div>\n                " + (v58.mobile ? "<div style=\"font-size:0.78rem;color:var(--text-muted);margin-bottom:0.25rem;display:flex;align-items:center;gap:0.3rem;\"><i data-lucide=\"phone\" style=\"width:12px;height:12px;\"></i>" + escapeHtml(v58.mobile) + "</div>" : "") + "\n                " + (v58.description ? "<div style=\"font-size:0.78rem;color:var(--text-muted);margin-bottom:0.4rem;font-style:italic;\">" + escapeHtml(v58.description) + "</div>" : "") + "\n                <div style=\"font-size: 0.8rem; color: var(--text-main); line-height: 1.5; padding-top:0.35rem; border-top:1px solid var(--border); margin-top:0.35rem;\">\n                    <span style=\"font-size:0.7rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;\">Classes: </span>\n                    " + escapeHtml(v59) + "\n                </div>\n                <button class=\"btn btn-icon\" onclick=\"event.stopPropagation(); window.deleteTeacher('" + v58.id + "')\" \n                    style=\"position: absolute; top: 1rem; right: 1rem; color: var(--error); background: var(--error-light); width: 32px; height: 32px; padding: 0;\">\n                    <i data-lucide=\"trash-2\" style=\"width: 16px; height: 16px;\"></i>\n                </button>\n            </div>\n        ";
   }).join("");
   lucide.createIcons();
 };
+
+window.switchTeacherSubTab = function(subTab) {
+  const rosterView = document.getElementById("subview-teacher-roster");
+  const routineView = document.getElementById("subview-teacher-ec-routine");
+  const testsView = document.getElementById("subview-teacher-tests");
+  const rosterBtn = document.getElementById("btn-subtab-teachers");
+  const routineBtn = document.getElementById("btn-subtab-ec-routine");
+  const testsBtn = document.getElementById("btn-subtab-weekend-tests");
+
+  if (rosterView) rosterView.style.display = subTab === 'roster' ? 'block' : 'none';
+  if (routineView) routineView.style.display = subTab === 'routine' ? 'block' : 'none';
+  if (testsView) testsView.style.display = subTab === 'tests' ? 'block' : 'none';
+
+  if (rosterBtn) rosterBtn.className = subTab === 'roster' ? "btn btn-sm btn-primary" : "btn btn-sm btn-secondary";
+  if (routineBtn) routineBtn.className = subTab === 'routine' ? "btn btn-sm btn-primary" : "btn btn-sm btn-secondary";
+  if (testsBtn) testsBtn.className = subTab === 'tests' ? "btn btn-sm btn-primary" : "btn btn-sm btn-secondary";
+
+  if (subTab === 'routine' && window.loadAndRenderExtraClassRoutine) {
+    const clsSelect = document.getElementById("admin-ec-routine-class");
+    const selectedClass = clsSelect?.value || (CLASS_OPTIONS ? CLASS_OPTIONS[0] : "Grade 10");
+    window.loadAndRenderExtraClassRoutine(selectedClass);
+  } else if (subTab === 'tests' && window.renderAdminExtraTestsList) {
+    window.renderAdminExtraTestsList();
+  }
+  if (window.lucide) window.lucide.createIcons();
+};
+
+window.toggleTeacherClassRow = function(el, classKey) {
+  const subSel = document.getElementById("subject-selection-" + classKey);
+  const ecBox = document.getElementById("ec-subject-selection-" + classKey);
+  const ecCheck = document.querySelector(".extraclass-check[data-class=\"" + (el.dataset.class) + "\"]");
+  if (subSel) subSel.style.display = el.checked ? "block" : "none";
+  if (ecBox) ecBox.style.display = (el.checked && ecCheck?.checked) ? "block" : "none";
+  if (window.lucide) window.lucide.createIcons();
+};
+
+window.toggleTeacherExtraSubjectsRow = function(el, classKey) {
+  const ecBox = document.getElementById("ec-subject-selection-" + classKey);
+  const classCheck = document.querySelector(".class-check[data-class=\"" + (el.dataset.class) + "\"]");
+  if (el.checked && classCheck && !classCheck.checked) {
+    classCheck.checked = true;
+    const subSel = document.getElementById("subject-selection-" + classKey);
+    if (subSel) subSel.style.display = "block";
+  }
+  if (ecBox) ecBox.style.display = (el.checked && (!classCheck || classCheck.checked)) ? "block" : "none";
+  if (window.lucide) window.lucide.createIcons();
+};
+
+window.toggleTeacherExtraClassDrawer = function(el, classKey) {
+  const ecDrawer = document.getElementById("ec-drawer-" + classKey);
+  const classCheck = document.querySelector(".class-check[data-class=\"" + (el.dataset.class) + "\"]");
+  if (el.checked && classCheck && !classCheck.checked) {
+    classCheck.checked = true;
+    const subSel = document.getElementById("subject-selection-" + classKey);
+    if (subSel) subSel.style.display = "block";
+  }
+  if (ecDrawer) ecDrawer.style.display = el.checked ? "block" : "none";
+  if (window.lucide) window.lucide.createIcons();
+};
+
+window.toggleCohortPicker = function(selectEl, classKey) {
+  const picker = document.getElementById("ec-specific-" + classKey);
+  if (picker) {
+    picker.style.display = selectEl.value === "specific" ? "block" : "none";
+  }
+};
+
+window.addExtraClassSlot = function(classKey, className) {
+  const container = document.getElementById("ec-slots-container-" + classKey);
+  if (!container) return;
+  const currentCount = container.querySelectorAll(".ec-slot-card").length;
+  const classStudents = (allStudents || []).filter(s => s.class === className);
+  const div = document.createElement("div");
+  div.className = "ec-slot-card";
+  div.dataset.class = className;
+  div.style.cssText = "background:white; border:1px solid #fde68a; border-radius:8px; padding:0.65rem; margin-bottom:0.5rem; position:relative;";
+  div.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;">
+      <span style="font-size:0.7rem; font-weight:800; color:#b45309; text-transform:uppercase;">
+        ⚡ Extra Class Slot #${currentCount + 1}
+      </span>
+      <button type="button" class="btn btn-icon btn-sm" onclick="window.removeExtraClassSlot(this)" title="Remove this Extra Class" style="width:22px; height:22px; padding:0; color:#ef4444; background:#fee2e2; border-radius:4px;">
+        <i data-lucide="x" style="width:13px; height:13px;"></i>
+      </button>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.4rem;">
+      <div>
+        <label style="font-size: 0.72rem; font-weight: 700; color: #78350f; display: block; margin-bottom: 0.2rem;">Extra Class Subject</label>
+        <input type="text" list="subject-datalist-${classKey}" class="ec-subject-input form-input" value="Optional Mathematics" placeholder="Pick or type subject..." style="font-size: 0.8rem; padding: 0.35rem 0.5rem; height: auto;" required>
+      </div>
+      <div>
+        <label style="font-size: 0.72rem; font-weight: 700; color: #78350f; display: block; margin-bottom: 0.2rem;">Student Cohort</label>
+        <select class="ec-cohort-select form-input" style="font-size: 0.8rem; padding: 0.35rem 0.5rem; height: auto;" onchange="this.closest('.ec-slot-card').querySelector('.ec-specific-students').style.display = (this.value === 'specific' ? 'block' : 'none')">
+          <option value="all">Entire Class</option>
+          <option value="specific">Specific Selected Students</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.4rem;">
+      <div>
+        <label style="font-size: 0.72rem; font-weight: 700; color: #78350f; display: block; margin-bottom: 0.2rem;">Start Time (Class Arrival)</label>
+        <input type="text" class="ec-start-time form-input" value="06:30 AM" placeholder="06:30 AM" style="font-size: 0.8rem; padding: 0.35rem 0.5rem; height: auto;">
+      </div>
+      <div>
+        <label style="font-size: 0.72rem; font-weight: 700; color: #78350f; display: block; margin-bottom: 0.2rem;">End Time</label>
+        <input type="text" class="ec-end-time form-input" value="07:45 AM" placeholder="07:45 AM" style="font-size: 0.8rem; padding: 0.35rem 0.5rem; height: auto;">
+      </div>
+    </div>
+
+    <div class="ec-specific-students" style="display: none; margin-top: 0.4rem; border-top: 1px dashed #fde68a; padding-top: 0.4rem;">
+      <label style="font-size: 0.72rem; font-weight: 700; color: #78350f; display: block; margin-bottom: 0.25rem;">Select Cohort Students:</label>
+      <div style="max-height: 100px; overflow-y: auto; background: white; border: 1px solid #fde68a; border-radius: 6px; padding: 0.35rem;">
+        ${classStudents.map(st => `
+          <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; margin-bottom: 0.2rem; cursor: pointer;">
+            <input type="checkbox" class="ec-student-check" data-student-id="${st.id}">
+            <span>${escapeHtml(st.full_name || st.name)} (Roll: ${st.roll_no || '—'})</span>
+          </label>
+        `).join("") || '<span style="font-size:0.72rem; color:#94a3b8;">No students in this class yet</span>'}
+      </div>
+    </div>
+  `;
+  container.appendChild(div);
+  if (window.lucide) window.lucide.createIcons();
+};
+
+window.removeExtraClassSlot = function(btn) {
+  const card = btn.closest(".ec-slot-card");
+  if (card) {
+    const container = card.parentElement;
+    card.remove();
+    if (container) {
+      container.querySelectorAll(".ec-slot-card").forEach((c, idx) => {
+        const titleSpan = c.querySelector("span");
+        if (titleSpan) titleSpan.textContent = `⚡ Extra Class Slot #${idx + 1}`;
+      });
+    }
+  }
+};
+
 window.openEditTeacherForm = function (v65) {
   const v66 = allTeachers.find(v72 => v72.id === v65);
   if (!v66) {
@@ -462,35 +678,138 @@ window.openEditTeacherForm = function (v65) {
     }
   } catch (v74) {}
   const v68 = CLASS_OPTIONS;
-  const v69 = allSubjects && allSubjects.length > 0 ? allSubjects : DEFAULT_SUBJECTS;
+  const baseSubjects = allSubjects && allSubjects.length > 0 ? allSubjects : DEFAULT_SUBJECTS;
+  const v69 = [...new Set([...baseSubjects, "Hygiene"])];
   const v70 = v68.map(v75 => {
     const v76 = v67.find(v80 => v80.className === v75) || {};
     const v77 = !!v76.className;
     const v78 = !!v76.isHomeroom;
-    const v79 = v76.subjects || [];
-    return "\n            <div class=\"class-assignment-row\" style=\"padding: 1rem; border-bottom: 1px solid #edf2f7; background: #fff;\">\n                <div style=\"display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;\">\n                    <label style=\"font-weight: 700; display: flex; align-items: center; gap: 0.5rem; cursor: pointer;\">\n                        <input type=\"checkbox\" class=\"class-check\" data-class=\"" + v75 + "\" onchange=\"this.parentElement.parentElement.nextElementSibling.style.display = this.checked ? 'block' : 'none'\" " + (v77 ? "checked" : "") + ">\n                        " + v75 + "\n                    </label>\n                    <label style=\"font-size: 0.75rem; display: flex; align-items: center; gap: 0.3rem; color: var(--primary); font-weight: 600;\">\n                        <input type=\"checkbox\" class=\"homeroom-check\" data-class=\"" + v75 + "\" " + (v78 ? "checked" : "") + "> Homeroom?\n                    </label>\n                </div>\n                <div class=\"subject-selection\" style=\"display: " + (v77 ? "block" : "none") + "; padding-left: 1.5rem;\">\n                    <p style=\"font-size: 0.7rem; color: var(--text-muted); margin-bottom: 0.4rem; font-weight: 600; text-transform: uppercase;\">Subjects Taught:</p>\n                    <div style=\"display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem;\">\n                        " + v69.map(v81 => "\n                            <label style=\"font-size: 0.8rem; display: flex; align-items: center; gap: 0.4rem; cursor: pointer;\">\n                                <input type=\"checkbox\" class=\"subject-check\" data-class=\"" + v75 + "\" data-sub=\"" + v81 + "\" " + (v79.includes(v81) ? "checked" : "") + "> " + v81 + "\n                            </label>\n                        ").join("") + "\n                    </div>\n                </div>\n            </div>\n        ";
+    const rawAssigned = v76.subjects || [];
+    const v79 = window.expandPrePrimarySubjects ? window.expandPrePrimarySubjects(rawAssigned, v75) : rawAssigned;
+    const prePrimaryPresetNames = (window.getCDCPresetGroup && window.CDC_PRESETS)
+      ? (window.CDC_PRESETS[window.getCDCPresetGroup(v75)] || []).map(p => p.name)
+      : [];
+    const isPrePrimaryCls = ['PG', 'Nursery', 'LKG', 'UKG'].includes(v75);
+    const classSubjectsList = isPrePrimaryCls && prePrimaryPresetNames.length > 0
+      ? [...new Set([...prePrimaryPresetNames, ...v79])]
+      : [...new Set([...v69, ...v79])];
+    const classKey = v75.replace(/\s+/g, '_');
+    const classStudents = (allStudents || []).filter(s => s.class === v75);
+
+    // Find all existing extra class subjects for this teacher in this class
+    let existingEcSubjects = [];
+    if (Array.isArray(v76.extraClassSubjects)) {
+      existingEcSubjects = v76.extraClassSubjects;
+    } else if (Array.isArray(v76.extraClasses)) {
+      existingEcSubjects = v76.extraClasses.map(s => s.subject);
+    } else if (v76.extraClass && v76.extraClass.subject) {
+      existingEcSubjects = [v76.extraClass.subject];
+    } else if (allExtraClassAssignments) {
+      existingEcSubjects = allExtraClassAssignments.filter(a => a.teacher_id === v65 && a.class === v75).map(a => a.subject);
+    }
+    const isExtraTeacher = existingEcSubjects.length > 0 || !!v76.isExtraClassTeacher;
+
+    const allExtraSubjectsList = [...new Set([
+      "Optional Mathematics",
+      "Science & Technology",
+      "Optional Accountancy",
+      "Computer Science",
+      "Economics",
+      "Compulsory Mathematics",
+      "English",
+      "Nepali",
+      ...classSubjectsList
+    ])];
+
+    return `
+            <div class="class-assignment-row" style="padding: 1rem; border-bottom: 1px solid #edf2f7; background: #fff;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; flex-wrap: wrap; gap: 0.5rem;">
+                    <label style="font-weight: 700; display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+                        <input type="checkbox" class="class-check" data-class="${v75}" onchange="window.toggleTeacherClassRow(this, '${classKey}')" ${v77 ? "checked" : ""}>
+                        ${v75}
+                    </label>
+                    <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                        <label style="font-size: 0.75rem; display: flex; align-items: center; gap: 0.3rem; color: var(--primary); font-weight: 600; cursor: pointer;">
+                            <input type="checkbox" class="homeroom-check" data-class="${v75}" ${v78 ? "checked" : ""}> Homeroom?
+                        </label>
+                        <label style="font-size: 0.75rem; display: flex; align-items: center; gap: 0.3rem; color: #b45309; font-weight: 700; cursor: pointer; background: #fffbeb; padding: 2px 8px; border-radius: 6px; border: 1px solid #fde68a;">
+                            <input type="checkbox" class="extraclass-check" data-class="${v75}" onchange="window.toggleTeacherExtraSubjectsRow(this, '${classKey}')" ${isExtraTeacher ? "checked" : ""}> ⚡ Extra Class Teacher?
+                        </label>
+                    </div>
+                </div>
+                
+                <!-- Daytime Regular Subjects -->
+                <div class="subject-selection" id="subject-selection-${classKey}" style="display: ${v77 ? 'block' : 'none'}; padding: 0.65rem 0.75rem; margin-top: 0.5rem; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem; flex-wrap: wrap; gap: 0.25rem;">
+                        <span style="font-size: 0.72rem; color: #334155; font-weight: 800; text-transform: uppercase; display: flex; align-items: center; gap: 0.3rem;">
+                            <i data-lucide="sun" style="width: 13px; height: 13px; color: #f59e0b;"></i> Daytime Subjects
+                        </span>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem;">
+                        ${classSubjectsList.map(v81 => `
+                            <label style="font-size: 0.8rem; display: flex; align-items: center; gap: 0.4rem; cursor: pointer; color: #1e293b;">
+                                <input type="checkbox" class="subject-check" data-class="${v75}" data-sub="${v81}" ${v79.includes(v81) ? "checked" : ""}> ${v81}
+                            </label>
+                        `).join("")}
+                    </div>
+                </div>
+
+                <!-- Extra Class Subjects (shown at the same place when Extra Class Teacher is checked) -->
+                <div class="ec-subject-selection" id="ec-subject-selection-${classKey}" style="display: ${(v77 && isExtraTeacher) ? 'block' : 'none'}; padding: 0.65rem 0.75rem; margin-top: 0.5rem; background: #fffbeb; border-radius: 8px; border: 1.5px solid #fde68a;">
+                    <div style="font-size: 0.72rem; color: #92400e; font-weight: 800; text-transform: uppercase; margin-bottom: 0.4rem; display: flex; align-items: center; gap: 0.3rem;">
+                        <i data-lucide="zap" style="width: 13px; height: 13px; color: #d97706;"></i> ⚡ Extra Class Subjects (${v75})
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem;">
+                        ${allExtraSubjectsList.map(sub => `
+                            <label style="font-size: 0.8rem; display: flex; align-items: center; gap: 0.4rem; cursor: pointer; color: #78350f;">
+                                <input type="checkbox" class="ec-subject-check" data-class="${v75}" data-sub="${sub}" ${existingEcSubjects.includes(sub) ? "checked" : ""}> ${sub}
+                            </label>
+                        `).join("")}
+                    </div>
+                </div>
+            </div>
+    `;
   }).join("");
-  const v71 = "\n        <div class=\"modal-title\">Edit Teacher Profile: " + escapeHtml(v66.full_name) + "</div>\n        <form id=\"teacher-form\">\n            <div class=\"form-group\">\n                <label class=\"form-label\">Full Name</label>\n                <input type=\"text\" name=\"full_name\" class=\"form-input\" required value=\"" + escapeHtml(v66.full_name || "") + "\">\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Phone Number</label>\n                <input type=\"tel\" name=\"mobile\" class=\"form-input\" value=\"" + escapeHtml(v66.mobile || "") + "\">\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Profile Description / Bio</label>\n                <textarea name=\"description\" class=\"form-input\" rows=\"3\">" + escapeHtml(v66.description || "") + "</textarea>\n            </div>\n\n            <details style=\"margin-bottom:1rem; border:1px solid #e2e8f0; border-radius:0.75rem; overflow:hidden;\">\n                <summary style=\"padding:0.85rem 1rem; font-weight:700; font-size:0.85rem; cursor:pointer; background:#f8fafc; color:var(--primary); display:flex; align-items:center; gap:0.5rem;\">\n                    <i data-lucide=\"key\" style=\"width:15px;height:15px;\"></i> Change Login Credentials\n                </summary>\n                <div style=\"padding:1rem; background:#fff;\">\n                    <p style=\"font-size:0.72rem;color:var(--text-muted);margin-bottom:0.75rem;\">Leave fields blank to keep unchanged. New email/password will take effect on next login.</p>\n                    <div class=\"form-group\">\n                        <label class=\"form-label\">New Email Address</label>\n                        <input type=\"email\" name=\"new_email\" class=\"form-input\" placeholder=\"Leave blank to keep current\">\n                    </div>\n                    <div class=\"form-group\">\n                        <label class=\"form-label\">New Password</label>\n                        <input type=\"password\" name=\"new_password\" class=\"form-input\" minlength=\"6\" placeholder=\"Leave blank to keep current\">\n                    </div>\n                </div>\n            </details>\n\n            <div class=\"form-group\">\n                <label class=\"form-label\">Class & Subject Assignments</label>\n                <div style=\"background: #f8fafc; border-radius: 0.5rem; border: 2px solid #e2e8f0; max-height: 300px; overflow-y: auto;\">\n                    " + v70 + "\n                </div>\n            </div>\n            <button type=\"submit\" class=\"btn btn-primary btn-block\" style=\"margin-top: 1.5rem;\">Save Changes</button>\n        </form>\n    ";
+  const v71 = "\n        <div class=\"modal-title\">Edit Teacher Profile: " + escapeHtml(v66.full_name) + "</div>\n        <form id=\"teacher-form\">\n            <div class=\"form-group\">\n                <label class=\"form-label\">Full Name</label>\n                <input type=\"text\" name=\"full_name\" class=\"form-input\" required value=\"" + escapeHtml(v66.full_name || "") + "\">\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Phone Number</label>\n                <input type=\"tel\" name=\"mobile\" class=\"form-input\" value=\"" + escapeHtml(v66.mobile || "") + "\">\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Profile Description / Bio</label>\n                <textarea name=\"description\" class=\"form-input\" rows=\"3\">" + escapeHtml(v66.description || "") + "</textarea>\n            </div>\n\n            <details style=\"margin-bottom:1rem; border:1px solid #e2e8f0; border-radius:0.75rem; overflow:hidden;\">\n                <summary style=\"padding:0.85rem 1rem; font-weight:700; font-size:0.85rem; cursor:pointer; background:#f8fafc; color:var(--primary); display:flex; align-items:center; gap:0.5rem;\">\n                    <i data-lucide=\"key\" style=\"width:15px;height:15px;\"></i> Change Login Credentials\n                </summary>\n                <div style=\"padding:1rem; background:#fff;\">\n                    <p style=\"font-size:0.72rem;color:var(--text-muted);margin-bottom:0.75rem;\">Leave fields blank to keep unchanged. New email/password will take effect on next login.</p>\n                    <div class=\"form-group\">\n                        <label class=\"form-label\">New Email Address</label>\n                        <input type=\"email\" name=\"new_email\" class=\"form-input\" placeholder=\"Leave blank to keep current\">\n                    </div>\n                    <div class=\"form-group\">\n                        <label class=\"form-label\">New Password</label>\n                        <input type=\"password\" name=\"new_password\" class=\"form-input\" minlength=\"6\" placeholder=\"Leave blank to keep current\">\n                    </div>\n                </div>\n            </details>\n\n            <div class=\"form-group\">\n                <label class=\"form-label\">Class & Subject Assignments</label>\n                <div style=\"background: #f8fafc; border-radius: 0.5rem; border: 2px solid #e2e8f0; max-height: 380px; overflow-y: auto;\">\n                    " + v70 + "\n                </div>\n            </div>\n            <button type=\"submit\" class=\"btn btn-primary btn-block\" style=\"margin-top: 1.5rem;\">Save Changes</button>\n        </form>\n    ";
   window.openModal(v71);
+  if (window.lucide) window.lucide.createIcons();
   document.getElementById("teacher-form").addEventListener("submit", async v82 => {
     v82.preventDefault();
+    const submitBtn = v82.target.querySelector('button[type="submit"]');
+    if (submitBtn?.disabled) return;
+    const origBtnText = submitBtn ? submitBtn.textContent : "";
     const v83 = new FormData(v82.target);
     const v84 = Object.fromEntries(v83);
     const v85 = [];
     document.querySelectorAll(".class-check:checked").forEach(v86 => {
       const v87 = v86.dataset.class;
-      const v88 = document.querySelector(".homeroom-check[data-class=\"" + v87 + "\"]").checked;
+      const classKey = v87.replace(/\s+/g, '_');
+      const v88 = !!document.querySelector(".homeroom-check[data-class=\"" + v87 + "\"]")?.checked;
       const v89 = Array.from(document.querySelectorAll(".subject-check[data-class=\"" + v87 + "\"]:checked")).map(v90 => v90.dataset.sub);
+      const isExtra = !!document.querySelector(".extraclass-check[data-class=\"" + v87 + "\"]")?.checked;
+      const ecSubs = isExtra ? Array.from(document.querySelectorAll(".ec-subject-check[data-class=\"" + v87 + "\"]:checked")).map(c => c.dataset.sub) : [];
+      let extraClassesList = ecSubs.map(sub => ({
+        isExtraClassTeacher: true,
+        subject: sub,
+        start_time: "06:30 AM",
+        end_time: "07:15 AM",
+        student_ids: []
+      }));
       v85.push({
         className: v87,
         isHomeroom: v88,
-        subjects: v89
+        subjects: v89,
+        isExtraClassTeacher: isExtra,
+        extraClassSubjects: ecSubs,
+        extraClass: extraClassesList.length > 0 ? extraClassesList[0] : null,
+        extraClasses: extraClassesList
       });
     });
     if (v85.length === 0) {
       alert("Please assign at least one class to the teacher.");
       return;
     }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Saving..."; }
     try {
       toast("Saving changes...", 3000);
       const {
@@ -506,6 +825,45 @@ window.openEditTeacherForm = function (v65) {
       if (v91) {
         throw v91;
       }
+
+      // Dual-sync to relational table extra_class_assignments
+      try {
+        const assignedClassNames = new Set(v85.map(c => c.className));
+        for (const classItem of v85) {
+          // Remove previous extra_class_assignments for this teacher in this class
+          await v1.from("extra_class_assignments").delete().eq("teacher_id", v65).eq("class", classItem.className);
+          allExtraClassAssignments = (allExtraClassAssignments || []).filter(a => !(a.teacher_id === v65 && a.class === classItem.className));
+
+          // Insert all checked extra class subjects
+          if (classItem.isExtraClassTeacher && classItem.extraClassSubjects && classItem.extraClassSubjects.length > 0) {
+            for (const sub of classItem.extraClassSubjects) {
+              const payload = {
+                teacher_id: v65,
+                class: classItem.className,
+                subject: sub,
+                start_time: "06:30 AM",
+                end_time: "07:15 AM",
+                student_ids: [],
+                is_active: true
+              };
+              const { data: newAss } = await v1.from("extra_class_assignments").insert(payload).select().single();
+              if (newAss) {
+                allExtraClassAssignments.unshift(newAss);
+              }
+            }
+          }
+        }
+        // Remove assignments for any classes no longer assigned to this teacher
+        const removed = (allExtraClassAssignments || []).filter(a => a.teacher_id === v65 && !assignedClassNames.has(a.class));
+        for (const rem of removed) {
+          await v1.from("extra_class_assignments").delete().eq("id", rem.id);
+          allExtraClassAssignments = allExtraClassAssignments.filter(a => a.id !== rem.id);
+        }
+        localStorage.setItem("cache_extra_class_assignments", JSON.stringify(allExtraClassAssignments));
+      } catch (ecSyncErr) {
+        console.warn("Extra class relational sync error:", ecSyncErr);
+      }
+
       const v92 = v84.new_email?.trim();
       const v93 = v84.new_password?.trim();
       if (v92 || v93) {
@@ -542,6 +900,7 @@ window.openEditTeacherForm = function (v65) {
     } catch (v98) {
       console.error("Error updating teacher:", v98);
       toast("Error: " + v98.message);
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origBtnText || "Save Changes"; }
     }
   });
 };
@@ -723,15 +1082,18 @@ window.handleStudentImport = async function (v127) {
       const v142 = CLASS_OPTIONS.find(v143 => v143.toLowerCase() === v141.toLowerCase());
       return v142 || v141;
     };
-    const v135 = v133.map(v144 => ({
-      id: generateUUID(),
-      name: String(v144.Name || "").trim(),
-      roll: String(v144["Roll No"] || "").trim(),
-      dob: String(v144.DOB || "").trim(),
-      parents: String(v144["Parent Name"] || "").trim(),
-      mobile: String(v144.Phone || "").trim(),
-      class: v134(v144.Class)
-    })).filter(v145 => v145.name && v145.name !== "");
+    const v135 = v133.map(v144 => {
+      const rawDob = String(v144.DOB || "").trim();
+      return {
+        id: generateUUID(),
+        name: String(v144.Name || "").trim(),
+        roll: String(v144["Roll No"] || "").trim(),
+        dob: rawDob || null,
+        parents: String(v144["Parent Name"] || "").trim(),
+        mobile: String(v144.Phone || "").trim(),
+        class: v134(v144.Class)
+      };
+    }).filter(v145 => v145.name && v145.name !== "");
     if (v135.length === 0) {
       throw new Error("No valid students found (Name column missing or empty)");
     }
@@ -739,10 +1101,20 @@ window.handleStudentImport = async function (v127) {
     const v137 = [];
     const v138 = [];
     v135.forEach(v146 => {
-      const v147 = allStudents.find(v148 => String(v148.name).toLowerCase().trim() === v146.name.toLowerCase());
+      // Match strictly on Name + Class (+ Roll when present) so same-name students in different classes are NEVER overwritten
+      const v147 = allStudents.find(v148 =>
+        String(v148.name || "").toLowerCase().trim() === v146.name.toLowerCase() &&
+        String(v148.class || "").toLowerCase().trim() === String(v146.class || "").toLowerCase().trim() &&
+        (!v146.roll || !v148.roll || String(v148.roll).trim() === v146.roll)
+      );
       if (v147) {
-        const v149 = String(v147.class).trim() === v146.class && String(v147.roll).trim() === v146.roll;
-        if (v149) {
+        const unchanged =
+          String(v147.class || "").trim() === v146.class &&
+          String(v147.roll || "").trim() === v146.roll &&
+          String(v147.parents || "").trim() === v146.parents &&
+          String(v147.mobile || "").trim() === v146.mobile &&
+          (v147.dob || null) === (v146.dob || null);
+        if (unchanged) {
           v138.push(v146);
         } else {
           v146.id = v147.id;
@@ -809,17 +1181,17 @@ function renderStudents() {
     return;
   }
   if (v156.length === 0) {
-    v157.innerHTML = "\n            <div style=\"margin-bottom: 1rem;\">\n                <button class=\"btn btn-primary\" onclick=\"window.openAddStudentForm()\">\n                    <i data-lucide=\"plus\" style=\"width:16px;height:16px;\"></i> Add Student\n                </button>\n            </div>\n            <div class=\"empty-state\"><i data-lucide=\"user-x\" style=\"width:48px;height:48px;color:var(--text-muted);opacity:0.3\"></i><p>No students found</p></div>\n        ";
+    v157.innerHTML = "<div class=\"empty-state\" style=\"grid-column:1/-1;\"><i data-lucide=\"user-x\" style=\"width:48px;height:48px;color:var(--text-muted);opacity:0.3\"></i><p>No students found</p></div>";
     lucide.createIcons();
     return;
   }
   const v158 = v156.length > 200 ? v156.slice(0, 200) : v156;
-  v157.innerHTML = "\n        <div style=\"margin-bottom: 1rem;\">\n            <button class=\"btn btn-primary\" onclick=\"window.openAddStudentForm()\">\n                <i data-lucide=\"plus\" style=\"width:16px;height:16px;\"></i> Add Student\n            </button>\n        </div>\n    " + v158.map(v161 => "\n        <div class=\"student-row\">\n            <div class=\"avatar\">" + escapeHtml((v161.name || "?").charAt(0)) + "</div>\n            <div class=\"student-info\">\n                <h3>" + escapeHtml(v161.name || "Unknown") + "</h3>\n                <p>Roll: " + escapeHtml(v161.roll || "—") + " &bull; " + escapeHtml(v161.class || "No Class") + "</p>\n            </div>\n            <div style=\"display: flex; gap: 0.5rem;\">\n                <button class=\"btn btn-icon\" onclick=\"window.editStudent('" + v161.id + "')\" title=\"Edit\">\n                    <i data-lucide=\"edit-2\" style=\"width: 16px; height: 16px;\"></i>\n                </button>\n                <button class=\"btn btn-icon\" onclick=\"window.deleteStudent('" + v161.id + "')\" title=\"Delete\" style=\"color: var(--error);\">\n                    <i data-lucide=\"trash-2\" style=\"width: 16px; height: 16px;\"></i>\n                </button>\n            </div>\n        </div>\n    ").join("") + (v156.length > 200 ? "<div style=\"text-align: center; padding: 1rem; color: var(--text-muted); font-size: 0.8rem;\">Showing 200 of " + v156.length + " students. Use search to find more.</div>" : "");
+  v157.innerHTML = v158.map(v161 => "\n        <div class=\"student-row\" onclick=\"window.editStudent('" + v161.id + "')\">\n            <div class=\"avatar\">" + escapeHtml((v161.name || "?").charAt(0)) + "</div>\n            <div class=\"student-info\">\n                <h3>" + escapeHtml(v161.name || "Unknown") + "</h3>\n                <p>Roll: " + escapeHtml(v161.roll || "—") + " &bull; " + escapeHtml(v161.class || "No Class") + "</p>\n            </div>\n            <div style=\"display: flex; gap: 0.5rem;\" onclick=\"event.stopPropagation()\">\n                <button class=\"btn btn-icon\" onclick=\"window.editStudent('" + v161.id + "')\" title=\"Edit\">\n                    <i data-lucide=\"edit-2\" style=\"width: 16px; height: 16px;\"></i>\n                </button>\n                <button class=\"btn btn-icon\" onclick=\"window.deleteStudent('" + v161.id + "')\" title=\"Delete\" style=\"color: var(--error);\">\n                    <i data-lucide=\"trash-2\" style=\"width: 16px; height: 16px;\"></i>\n                </button>\n            </div>\n        </div>\n    ").join("") + (v156.length > 200 ? "<div style=\"grid-column:1/-1; text-align: center; padding: 1rem; color: var(--text-muted); font-size: 0.8rem;\">Showing 200 of " + v156.length + " students. Use search to find more.</div>" : "");
   lucide.createIcons();
 }
 window.openAddStudentForm = function () {
   const casCollapsible = window.getCasDetailsCollapsible("");
-  const v162 = "\n        <div class=\"modal-title\">Add Student</div>\n        <form id=\"add-student-form\">\n            <div class=\"form-group\">\n                <label class=\"form-label\">Name</label>\n                <input type=\"text\" name=\"name\" class=\"form-input\" required>\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Roll</label>\n                <input type=\"text\" name=\"roll\" class=\"form-input\" required>\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Class</label>\n                <select name=\"class\" class=\"form-input\">\n                    " + CLASS_OPTIONS.map(v163 => "<option value=\"" + v163 + "\">" + v163 + "</option>").join("") + "\n                </select>\n            </div>\n            <div class=\"form-group\"><label class=\"form-label\">Date of Birth</label><input type=\"text\" name=\"dob\" class=\"form-input nepali-date-picker\" placeholder=\"YYYY-MM-DD\" readonly></div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Parents</label>\n                <input type=\"text\" id=\"fp\" name=\"parents\" class=\"form-input\">\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Mobile</label>\n                <input type=\"tel\" name=\"mobile\" class=\"form-input\">\n            </div>\n            " + casCollapsible + "\n            <div style=\"display: flex; gap: 0.5rem; margin-top: 1.5rem;\">\n                <button type=\"submit\" class=\"btn btn-primary\" style=\"flex: 1;\">Create</button>\n                <button type=\"button\" class=\"btn btn-secondary\" style=\"flex: 1;\" onclick=\"closeModal()\">Cancel</button>\n            </div>\n        </form>\n    ";
+  const v162 = "\n        <div class=\"modal-title\">Add Student</div>\n        <form id=\"add-student-form\">\n            <div class=\"form-group\">\n                <label class=\"form-label\">Name</label>\n                <input type=\"text\" name=\"name\" class=\"form-input\" required>\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Roll</label>\n                <input type=\"text\" name=\"roll\" class=\"form-input\" required>\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Class</label>\n                <select name=\"class\" class=\"form-input\">\n                    " + CLASS_OPTIONS.map(v163 => "<option value=\"" + v163 + "\">" + v163 + "</option>").join("") + "\n                </select>\n            </div>\n            <div class=\"form-group\"><label class=\"form-label\">Date of Birth</label><input type=\"text\" name=\"dob\" class=\"form-input nepali-date-picker\" placeholder=\"YYYY-MM-DD\"></div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Parents</label>\n                <input type=\"text\" id=\"fp\" name=\"parents\" class=\"form-input\" oninput=\"window.syncParentsFromMain(this.value)\" placeholder=\"Father & Mother name\">\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Mobile</label>\n                <input type=\"tel\" name=\"mobile\" class=\"form-input\">\n            </div>\n            " + casCollapsible + "\n            <div style=\"display: flex; gap: 0.5rem; margin-top: 1.5rem;\">\n                <button type=\"submit\" class=\"btn btn-primary\" style=\"flex: 1;\">Create</button>\n                <button type=\"button\" class=\"btn btn-secondary\" style=\"flex: 1;\" onclick=\"closeModal()\">Cancel</button>\n            </div>\n        </form>\n    ";
   openModal(v162);
   if (window.initNepaliDatePicker) {
     window.initNepaliDatePicker(".nepali-date-picker");
@@ -856,7 +1228,9 @@ window.openAddStudentForm = function () {
       window.allStudents = allStudents;
       if (!allClasses.has(v168.class)) {
         allClasses.add(v168.class);
-        updateClassFilters();
+        if (typeof window.updateClassFilters === "function") {
+          window.updateClassFilters();
+        }
       }
       toast("Student added successfully");
       renderStudents();
@@ -872,9 +1246,9 @@ window.editStudent = function (v171) {
   if (!v172) {
     return;
   }
-  const formattedParents = window.formatParentsName(v172.parents);
+  const formattedParents = window.formatParentsName(v172.parents, "");
   const casCollapsible = window.getCasDetailsCollapsible(v172.parents);
-  const v173 = "\n        <div class=\"modal-title\">Edit Student</div>\n        <form id=\"edit-student-form\">\n            <div class=\"form-group\">\n                <label class=\"form-label\">Name</label>\n                <input type=\"text\" name=\"name\" class=\"form-input\" value=\"" + escapeHtml(v172.name) + "\" required>\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Roll</label>\n                <input type=\"text\" name=\"roll\" class=\"form-input\" value=\"" + (v172.roll !== null && v172.roll !== undefined ? v172.roll : "") + "\" required>\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Class</label>\n<select name=\"class\" class=\"form-input\">\n    " + CLASS_OPTIONS.map(v175 => "<option value=\"" + v175 + "\" " + (v172.class === v175 ? "selected" : "") + ">" + v175 + "</option>").join("") + "\n</select>            </div>\n            <div class=\"form-group\"><label class=\"form-label\">Date of Birth</label><input type=\"text\" name=\"dob\" class=\"form-input nepali-date-picker\" value=\"" + escapeHtml(v172.dob || "") + "\" placeholder=\"YYYY-MM-DD\" readonly></div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Parents</label>\n                <input type=\"text\" id=\"fp\" name=\"parents\" class=\"form-input\" value=\"" + escapeHtml(formattedParents || "") + "\">\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Mobile</label>\n                <input type=\"tel\" name=\"mobile\" class=\"form-input\" value=\"" + escapeHtml(v172.mobile || "") + "\">\n            </div>\n            " + casCollapsible + "\n            <div style=\"display: flex; gap: 0.5rem; margin-top: 1.5rem;\">\n                <button type=\"submit\" class=\"btn btn-primary\" style=\"flex: 1;\">Save Changes</button>\n                <button type=\"button\" class=\"btn btn-ghost\" onclick=\"window.closeModal()\" style=\"flex: 1;\">Cancel</button>\n            </div>\n        </form>\n    ";
+  const v173 = "\n        <div class=\"modal-title\">Edit Student</div>\n        <form id=\"edit-student-form\">\n            <div class=\"form-group\">\n                <label class=\"form-label\">Name</label>\n                <input type=\"text\" name=\"name\" class=\"form-input\" value=\"" + escapeHtml(v172.name) + "\" required>\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Roll</label>\n                <input type=\"text\" name=\"roll\" class=\"form-input\" value=\"" + (v172.roll !== null && v172.roll !== undefined ? v172.roll : "") + "\" required>\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Class</label>\n<select name=\"class\" class=\"form-input\">\n    " + CLASS_OPTIONS.map(v175 => "<option value=\"" + v175 + "\" " + (v172.class === v175 ? "selected" : "") + ">" + v175 + "</option>").join("") + "\n</select>            </div>\n            <div class=\"form-group\"><label class=\"form-label\">Date of Birth</label><input type=\"text\" name=\"dob\" class=\"form-input nepali-date-picker\" value=\"" + escapeHtml(v172.dob || "") + "\" placeholder=\"YYYY-MM-DD\"></div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Parents</label>\n                <input type=\"text\" id=\"fp\" name=\"parents\" class=\"form-input\" value=\"" + escapeHtml(formattedParents || "") + "\" oninput=\"window.syncParentsFromMain(this.value)\" placeholder=\"Father & Mother name\">\n            </div>\n            <div class=\"form-group\">\n                <label class=\"form-label\">Mobile</label>\n                <input type=\"tel\" name=\"mobile\" class=\"form-input\" value=\"" + escapeHtml(v172.mobile || "") + "\">\n            </div>\n            " + casCollapsible + "\n            <div style=\"display: flex; gap: 0.5rem; margin-top: 1.5rem;\">\n                <button type=\"submit\" class=\"btn btn-primary\" style=\"flex: 1;\">Save Changes</button>\n                <button type=\"button\" class=\"btn btn-ghost\" onclick=\"window.closeModal()\" style=\"flex: 1;\">Cancel</button>\n            </div>\n        </form>\n    ";
   window.openModal(v173);
   if (window.initNepaliDatePicker) {
     window.initNepaliDatePicker(".nepali-date-picker");
@@ -923,19 +1297,38 @@ window.deleteStudent = async function (v184) {
     return;
   }
   try {
+    // Guard: transactions are immutable (no_delete trigger) — abort BEFORE deleting any academic/fee records!
+    const { data: txRows, error: txCheckErr } = await v1
+      .from("transactions")
+      .select("id")
+      .eq("student_id", v184)
+      .limit(1);
+    if (txCheckErr) {
+      throw txCheckErr;
+    }
+    if (txRows && txRows.length > 0) {
+      toast("Cannot hard-delete a student with financial transaction history. Archive or void records first.");
+      return;
+    }
+
     toast("Deleting related records...");
-    await Promise.all([
-      v1.from("attendance").delete().eq("student_id", v184),
-      v1.from("marks").delete().eq("student_id", v184),
-      v1.from("student_practical_marks").delete().eq("student_id", v184),
-      v1.from("cas_student_portfolio_log").delete().eq("student_id", v184),
-      v1.from("cas_weekly_logs").delete().eq("student_id", v184),
-      v1.from("hw_status").delete().eq("student_id", v184),
-      v1.from("ai_reports").delete().eq("student_id", v184),
-      v1.from("leave_applications").delete().eq("student_id", v184),
-      v1.from("transactions").delete().eq("student_id", v184),
-      v1.from("fees").delete().eq("student_id", v184)
-    ]);
+    const childTables = [
+      "attendance",
+      "marks",
+      "student_practical_marks",
+      "cas_student_portfolio_log",
+      "cas_weekly_logs",
+      "hw_status",
+      "ai_reports",
+      "leave_applications",
+      "fees"
+    ];
+    for (const tbl of childTables) {
+      const { error: childErr } = await v1.from(tbl).delete().eq("student_id", v184);
+      if (childErr) {
+        throw new Error(`Failed to clear ${tbl}: ${childErr.message || JSON.stringify(childErr)}`);
+      }
+    }
 
     const {
       error: v185
@@ -988,7 +1381,8 @@ window.loadAttendanceData = async function (v198 = false) {
   if (window.NepaliFunctions) {
     v201 = window.NepaliFunctions.BS2AD(v200, "YYYY-MM-DD", "YYYY-MM-DD") || v200;
   }
-  const v202 = "att_" + v200;
+  const v204 = document.getElementById("att-class-filter")?.value || "";
+  const v202 = "att_" + v200 + "_" + (v204 || "ALL");
   const v203 = Date.now();
   if (!v198 && lastFetch[v202] && v203 - lastFetch[v202] < 60000 && attDataCache[v202]) {
     allAttendance = attDataCache[v202];
@@ -996,7 +1390,6 @@ window.loadAttendanceData = async function (v198 = false) {
     return;
   }
   try {
-    const v204 = document.getElementById("att-class-filter")?.value || "";
     let v205 = v1.from("attendance").select("id, date, status, students(name, roll, class)").eq("date", v201);
     const {
       data: v206,
@@ -1061,9 +1454,11 @@ window.loadMarksData = async function (isInitialLoad = false) {
   if (!v224) {
     return;
   }
+  const loadSeq = (window._adminMarksSeq = (window._adminMarksSeq || 0) + 1);
+  v224.innerHTML = "<div style=\"padding:2rem;text-align:center;color:var(--text-muted);\">Loading marks...</div>";
   try {
     const v226 = await window.fetchAllPaginated((s, e) => {
-      let q = v1.from("marks").select("term, subject, value, theory_marks, practical_marks, students(id, name, roll, class)");
+      let q = v1.from("marks").select("term, subject, value, theory_marks, practical_marks, th_credit_hour, pr_credit_hour, th_full, pr_full, students(id, name, roll, class)");
       if (v223) {
         const aliases = window.getTermAliases ? window.getTermAliases(v223) : [v223];
         if (aliases.length === 1) {
@@ -1102,34 +1497,38 @@ window.loadMarksData = async function (isInitialLoad = false) {
       console.warn("Failed to fetch practical marks", err);
     }
 
+    if (loadSeq !== window._adminMarksSeq) return;
     const v227 = null;
     let v228 = v226 || []; console.log('Loaded marks total rows:', v228.length, 'Class filter:', v222, 'Term filter:', v223);
     if (v222) {
       v228 = v228.filter(v233 => v233.students?.class === v222);
     }
     if (!v228.length) {
-      v224.innerHTML = "<div class=\"empty-state\"><i data-lucide=\"bar-chart-2\" style=\"width:48px;height:48px;color:var(--text-muted);opacity:0.3\"></i><p>No marks found.</p></div>";
+      v224.innerHTML = "<div class=\"empty-state\"><i data-lucide=\"bar-chart-2\" style=\"width:48px;height:48px;color:var(--text-muted);opacity:0.3\"></i><p>No marks found for " + escapeHtml(v222 || "selected class") + " (" + escapeHtml(v223 || "selected term") + ").</p></div>";
       lucide.createIcons();
       return;
     }
+    const targetClass = v222 || (v228[0]?.students?.class) || "";
+
     const v229 = {};
     v228.forEach(v234 => {
       const studentId = v234.students?.id || v234.student_id;
       if (!studentId) return;
       const studentKey = String(studentId);
+      const studentClass = v234.students?.class || targetClass || "";
       if (!v229[studentKey]) {
         v229[studentKey] = {
-          ...(v234.students || { id: studentId, name: "Student " + studentId, roll: "-", class: v222 || "" }),
+          ...(v234.students || { id: studentId, name: "Student " + studentId, roll: "-", class: studentClass }),
           subjects: {}
         };
       }
-      const normSub = window.normalizeSubjectName ? window.normalizeSubjectName(v234.subject) : v234.subject;
+      const normSub = window.normalizeSubjectName ? window.normalizeSubjectName(v234.subject, studentClass) : v234.subject;
       const cloudSub = window.getCloudSubjectName ? window.getCloudSubjectName(v234.subject) : v234.subject;
       const existing = v229[studentKey].subjects[normSub];
       const newScore = parseFloat(v234.theory_marks !== undefined && v234.theory_marks !== null ? v234.theory_marks : (v234.value || 0));
       const existingScore = existing ? parseFloat(existing.theory_marks !== undefined && existing.theory_marks !== null ? existing.theory_marks : (existing.value || 0)) : -1;
       
-      if (!existing || newScore >= existingScore) {
+      if (!existing || v234.subject.toLowerCase().includes('skills') || v234.subject.toLowerCase().includes('creative') || newScore >= existingScore) {
         v229[studentKey].subjects[normSub] = v234;
         v229[studentKey].subjects[v234.subject] = v234;
         if (cloudSub) v229[studentKey].subjects[cloudSub] = v234;
@@ -1152,14 +1551,16 @@ window.loadMarksData = async function (isInitialLoad = false) {
         return rollA - rollB;
     });
 
-    let v230 = [...new Set(v228.map(v236 => window.normalizeSubjectName ? window.normalizeSubjectName(v236.subject) : v236.subject))].filter(s => !s.startsWith('FINAL_GPA_'));
+    let v230 = [...new Set(v228.map(v236 => window.normalizeSubjectName ? window.normalizeSubjectName(v236.subject, targetClass) : v236.subject))].filter(s => !s.startsWith('FINAL_GPA_') && !s.startsWith('META_'));
+    if (window.expandPrePrimarySubjects && targetClass) {
+      v230 = window.expandPrePrimarySubjects(v230, targetClass);
+    }
     if (window.sortSubjectsByStandardOrder) {
-      v230 = window.sortSubjectsByStandardOrder(v230);
+      v230 = window.sortSubjectsByStandardOrder(v230, targetClass);
     } else {
       v230.sort();
     }
     
-    const targetClass = v222 || (studentsArray[0]?.class) || "";
     const anyHasPr = !v232 && v230.some(s => hasSubjectPractical(s, targetClass, v223));
 
     let v231 = "<div style=\"overflow-x:auto\"><table class=\"marks-table\"><thead><tr><th " + (anyHasPr ? "rowspan='2'" : "") + ">Name</th><th " + (anyHasPr ? "rowspan='2'" : "") + ">Roll</th><th " + (anyHasPr ? "rowspan='2'" : "") + ">Class</th>";
@@ -1203,10 +1604,12 @@ window.loadMarksData = async function (isInitialLoad = false) {
         
         let v113Raw = v238.subjects[v245];
         if (!v113Raw) {
-          const normTgt = (window.normalizeSubjectName ? window.normalizeSubjectName(v245) : v245).toLowerCase().trim();
+          const normTgt = (window.normalizeSubjectName ? window.normalizeSubjectName(v245, v238.class) : v245).toLowerCase().trim();
           const subKey = Object.keys(v238.subjects).find(k => {
             if (window.isCDCSubjectMatch && window.isCDCSubjectMatch(k, v245)) return true;
-            const normK = (window.normalizeSubjectName ? window.normalizeSubjectName(k) : k).toLowerCase().trim();
+            const normK = (window.normalizeSubjectName ? window.normalizeSubjectName(k, v238.class) : k).toLowerCase().trim();
+            if (normK.includes("oral") !== normTgt.includes("oral")) return false;
+            if (normK.includes("opt") !== normTgt.includes("opt")) return false;
             return normK === normTgt || normK.includes(normTgt) || normTgt.includes(normK);
           });
           if (subKey) v113Raw = v238.subjects[subKey];
@@ -1231,17 +1634,21 @@ window.loadMarksData = async function (isInitialLoad = false) {
         
         let v114 = 0;
         if (!v232 && prFull > 0) {
-          const normTarget = (window.normalizeSubjectName ? window.normalizeSubjectName(v245) : v245).toLowerCase().trim();
+          const normTarget = (window.normalizeSubjectName ? window.normalizeSubjectName(v245, v238.class) : v245).toLowerCase().trim();
           const pMarkObj = practicalData.find(p => {
             if (String(p.student_id) !== String(v238.id)) return false;
             if (subjectObj.id && String(p.subject_id) === String(subjectObj.id)) return true;
             const pSubName = window.subjectsDb?.find(sub => String(sub.id) === String(p.subject_id))?.name || p.subject_id;
-            const normPSub = (window.normalizeSubjectName ? window.normalizeSubjectName(pSubName) : pSubName).toLowerCase().trim();
+            const normPSub = (window.normalizeSubjectName ? window.normalizeSubjectName(pSubName, v238.class) : pSubName).toLowerCase().trim();
             return normPSub === s || normPSub === normTarget;
           });
           if (pMarkObj) {
             v114 = parseFloat(pMarkObj.total_practical_score) || 0;
           }
+        }
+        // Skip subjects that have neither theory marks nor practical marks recorded for this student
+        if (!hasMark && v114 === 0) {
+            return;
         }
         // Override marks.practical_marks=0 if student_practical_marks has a real value
         if (v114 > 0 && (!hasMark || v113Raw.practical_marks === null || v113Raw.practical_marks === undefined || parseFloat(v113Raw.practical_marks) === 0)) {
@@ -1369,6 +1776,7 @@ window.loadMarksData = async function (isInitialLoad = false) {
       v231 += "<td style=\"text-align:center;font-weight:800;color:" + v243 + "\">" + v242 + "</td></tr>";
     });
     v231 += "</tbody></table></div>";
+    if (loadSeq !== window._adminMarksSeq) return;
     v224.innerHTML = v231;
     lucide.createIcons();
   } catch (v247) {
@@ -2263,9 +2671,9 @@ window.loadActivityLog = async function (v418 = false, v419 = undefined) {
   if (v419 !== undefined) {
     selectedActivityTeacherId = v419;
   }
-  const v422 = document.getElementById("activity-date-filter")?.value || "";
+  const v422 = document.getElementById("activity-date-filter")?.value?.trim() || "";
   const v423 = Date.now();
-  const v424 = "admin_activity_" + (v422 || "today") + "_" + (selectedActivityTeacherId || "all");
+  const v424 = "admin_activity_" + (v422 || (selectedActivityTeacherId ? "7d" : "today")) + "_" + (selectedActivityTeacherId || "all");
   if (!v418 && lastFetch[v424] && v423 - lastFetch[v424] < 60000 && activityCache[v424]) {
     console.log("Using cached activity log");
     v421.innerHTML = activityCache[v424].summaryHtml;
@@ -2277,270 +2685,360 @@ window.loadActivityLog = async function (v418 = false, v419 = undefined) {
   }
   try {
     v420.innerHTML = "<div style=\"text-align:center;padding:2rem;color:var(--text-muted)\">Loading activity...</div>";
-    const v425 = window.getLocalToday ? window.getLocalToday() : new Date().toISOString().split("T")[0];
-    const v426 = v422 || v425;
-    let v427 = v426;
-    if (window.NepaliFunctions) {
-      v427 = window.NepaliFunctions.BS2AD(v426, "YYYY-MM-DD", "YYYY-MM-DD") || v426;
-    }
-    let v428 = v1.from("teacher_activity").select("*").order("created_at", {
-      ascending: false
-    }).limit(50);
-    if (selectedActivityTeacherId) {
-      v428 = v428.eq("teacher_id", selectedActivityTeacherId);
-    }
-    if (v427) {
-      v428 = v428.gte("created_at", v427 + "T00:00:00.000Z").lte("created_at", v427 + "T23:59:59.999Z");
-    } else {
-      v428 = v428.limit(200);
-    }
-    const {
-      data: v429,
-      error: v430
-    } = await v428;
-    if (v430) {
-      throw v430;
-    }
-    const {
-      data: v431,
-      error: v432
-    } = await v1.from("attendance").select("date, students(class)").eq("date", v427);
-    if (v432) {
-      throw v432;
-    }
-    const {
-      data: v433,
-      error: v434
-    } = await v1.from("homework").select("*").eq("date", v427);
-    if (v434) {
-      throw v434;
-    }
-    const v435 = v429 || [];
-    let v436 = v435;
-    let v437 = v431 || [];
-    let v438 = v433 || [];
-    const v439 = document.getElementById("activity-teacher-filter")?.value || "";
-    const v440 = allTeachers.find(v456 => v456.id === v439);
-    const v441 = v440 ? v440.full_name : "";
-    if (v441) {
-      v436 = v435.filter(v457 => v457.teacher_name === v441);
-      v437 = (v431 || []).filter(v458 => v458.teacher_id === v439 || true);
-      v438 = (v433 || []).filter(v459 => v459.teacher_id === v439);
-    }
-    const v442 = new Set();
-    v437.forEach(v460 => {
-      if (v460.students?.class) {
-        v442.add(v460.students.class);
+
+    // Ensure teachers and students caches are available
+    if (!allTeachers || allTeachers.length === 0) {
+      try {
+        const { data: tData } = await v1.from("profiles").select("*").eq("role", "teacher").order("full_name");
+        allTeachers = tData || [];
+      } catch (err) {
+        console.warn("Failed to load teachers in activity log:", err);
       }
-    });
-    const v443 = v442.size;
-    const v444 = v438.length;
-    const v445 = v436.filter(v461 => v461.created_at.startsWith(v427));
-    const v446 = new Set(v445.map(v462 => v462.teacher_name).filter(Boolean)).size;
-    v421.innerHTML = "\n            <div class=\"stat-pill\" style=\"flex:1\">\n                <i data-lucide=\"calendar-check\" style=\"width:16px;height:16px;color:var(--primary);margin-right:0.25rem;\"></i>\n                <div><div class=\"num\">" + v443 + "</div><div class=\"lbl\">Classes Marked</div></div>\n            </div>\n            <div class=\"stat-pill\" style=\"flex:1\">\n                <i data-lucide=\"book-open\" style=\"width:16px;height:16px;color:var(--primary);margin-right:0.25rem;\"></i>\n                <div><div class=\"num\">" + v444 + "</div><div class=\"lbl\">HW Given</div></div>\n            </div>\n            <div class=\"stat-pill\" style=\"flex:1\">\n                <i data-lucide=\"users\" style=\"width:16px;height:16px;color:var(--primary);margin-right:0.25rem;\"></i>\n                <div><div class=\"num\">" + v446 + "</div><div class=\"lbl\">Teachers Active</div></div>\n            </div>\n        ";
-    const v447 = {};
-    v445.forEach(v463 => {
-      const v464 = v463.teacher_name;
-      if (!v464) {
-        return;
-      }
-      if (!v447[v464]) {
-        v447[v464] = {
-          count: 0,
-          lastAction: v463.created_at
-        };
-      }
-      v447[v464].count++;
-      if (new Date(v463.created_at) > new Date(v447[v464].lastAction)) {
-        v447[v464].lastAction = v463.created_at;
-      }
-    });
-    const v448 = document.getElementById("activity-teacher-filter");
-    if (v448) {
-      v448.innerHTML = "<option value=\"\">All Teachers</option>" + allTeachers.map(v465 => "<option value=\"" + v465.id + "\">" + escapeHtml(v465.full_name) + "</option>").join("");
-      v448.value = selectedActivityTeacherId;
-    }
-    let v449 = "<div style=\"display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-bottom:1.5rem;\">";
-    const v450 = v441 ? {
-      [v441]: v447[v441]
-    } : v447;
-    if (Object.keys(v450).length === 0 || v441 && !v447[v441]) {
-      v449 += "<div style=\"grid-column:1/-1;text-align:center;padding:1rem;color:var(--text-muted);font-size:0.9rem;\">No activity for selected teacher today.</div>";
-    } else {
-      Object.entries(v450).forEach(([v466, v467]) => {
-        if (!v467) {
-          return;
-        }
-        v449 += "\n                    <div class=\"card\" onclick=\"window.viewTeacherDetail('" + escapeHtml(v466) + "')\" style=\"cursor:pointer;padding:1rem;\">\n                        <div style=\"font-weight:700;color:var(--primary);margin-bottom:0.25rem;\">" + escapeHtml(v466) + "</div>\n                        <div style=\"font-size:0.8rem;color:var(--text-muted);display:flex;justify-content:space-between;\">\n                            <span>" + v467.count + " actions today</span>\n                            <span>" + timeAgo(v467.lastAction) + "</span>\n                        </div>\n                    </div>\n                ";
-      });
-    }
-    v449 += "</div>";
-    let v451 = v435;
-    if (v441) {
-      v451 = v451.filter(v468 => v468.teacher_name === v441);
-    }
-    let v452 = v422;
-    if (v422 && window.NepaliFunctions) {
-      v452 = window.NepaliFunctions.BS2AD(v422, "YYYY-MM-DD", "YYYY-MM-DD") || v422;
-    }
-    if (v422) {
-      v451 = v451.filter(v469 => v469.created_at.startsWith(v452));
     }
     if (!allStudents || allStudents.length === 0) {
       try {
-        const {
-          data: v470
-        } = await v1.from("students").select("id, name, class, roll, parents, mobile");
-        allStudents = sortStudentsList(v470 || []);
-      } catch (v471) {
-        console.error("Failed to load students cache in activity log:", v471);
+        const { data: sData } = await v1.from("students").select("id, name, class, roll, parents, mobile");
+        allStudents = sortStudentsList(sData || []);
+      } catch (err) {
+        console.warn("Failed to load students cache in activity log:", err);
       }
     }
-    const v453 = [];
-    let v454 = null;
-    v451.forEach(v472 => {
-      let v473 = null;
-      const v474 = String(v472.action).toLowerCase();
-      const v475 = v472.details || "";
-      const v476 = v474.includes("homework") && v474.includes("track") || v475.includes(":") || v475.includes("student ID");
-      if (v476) {
-        if (v475.includes(":")) {
-          const v477 = v475.split(":");
-          if (v477.length >= 2) {
-            v473 = {
-              name: v477[0].trim(),
-              status: v477[1].trim()
-            };
-          }
-        }
-        if (!v473) {
-          const v478 = v475.match(/Set\s+status\s+([\w\s]+)\s+for\s+student\s+ID\s+([a-zA-Z0-9-]+)/i);
-          if (v478) {
-            const v479 = v478[1].trim();
-            const v480 = v478[2].trim();
-            const v481 = allStudents.find(v483 => String(v483.id) === String(v480));
-            const v482 = v481 ? v481.name : "Student (" + v480.substring(0, 8) + ")";
-            v473 = {
-              name: v482,
-              status: v479
-            };
-          }
-        }
-      }
-      if (v473) {
-        if (v454 && v454.action === v472.action && v454.teacher_name === v472.teacher_name && new Date(v454.created_at) - new Date(v472.created_at) < 600000) {
-          v454.students.push(v473);
-        } else {
-          if (v454) {
-            v453.push(v454);
-          }
-          v454 = {
-            ...v472,
-            isGroup: true,
-            students: [v473]
-          };
-        }
-      } else {
-        if (v454) {
-          v453.push(v454);
-          v454 = null;
-        }
-        v453.push(v472);
-      }
-    });
-    if (v454) {
-      v453.push(v454);
+
+    // Refresh teacher filter dropdown
+    const teacherFilterEl = document.getElementById("activity-teacher-filter");
+    if (teacherFilterEl) {
+      teacherFilterEl.innerHTML = "<option value=\"\">All Teachers</option>" + allTeachers.map(t => "<option value=\"" + t.id + "\">" + escapeHtml(t.full_name) + "</option>").join("");
+      teacherFilterEl.value = selectedActivityTeacherId;
     }
-    v453.sort((v484, v485) => new Date(v485.created_at) - new Date(v484.created_at));
-    let v455 = "<h3 style=\"margin-bottom:0.75rem;font-size:1rem;\">" + (v441 ? escapeHtml(v441) + "'s Activity" : "Recent Activity Feed") + "</h3>";
-    v455 += v453.length === 0 ? "<div class=\"empty-state\"><i data-lucide=\"activity\" style=\"width:48px;height:48px;color:var(--text-muted);opacity:0.3\"></i><p>No activity records.</p></div>" : v453.map(v486 => {
-      let v487 = "var(--text-muted)";
-      const v488 = String(v486.action).toLowerCase();
-      if (v488.includes("attendance")) {
-        v487 = "#10b981";
-      } else if (v488.includes("homework")) {
-        v487 = "#3b82f6";
-      } else if (v488.includes("student")) {
-        v487 = "#f59e0b";
-      }
-      let v489 = "";
-      if (v486.isGroup) {
-        const v490 = {
-          Done: [],
-          "Not Done": [],
-          Incomplete: [],
-          Partial: [],
-          Absent: []
-        };
-        v486.students.forEach(v492 => {
-          const v493 = v492.status;
-          if (v493 === "Done") {
-            v490.Done.push(v492.name);
-          } else if (v493 === "Not Done") {
-            v490["Not Done"].push(v492.name);
-          } else if (v493 === "Incomplete" || v493 === "Partial") {
-            v490.Partial.push(v492.name);
-          } else if (v493 === "Absent") {
-            v490.Absent.push(v492.name);
-          } else {
-            if (!v490[v493]) {
-              v490[v493] = [];
+
+    const selectedTeacher = allTeachers.find(t => t.id === selectedActivityTeacherId);
+    const teacherName = selectedTeacher ? selectedTeacher.full_name : "";
+
+    // Helper: format and group homework tracking records
+    function formatAndGroupActivities(logs) {
+      const grouped = [];
+      let curGroup = null;
+      logs.forEach(log => {
+        let parsedStudent = null;
+        const actLower = String(log.action).toLowerCase();
+        const det = log.details || "";
+        if ((actLower.includes("homework") && actLower.includes("track")) || det.includes(":") || det.includes("student ID")) {
+          if (det.includes(":")) {
+            const parts = det.split(":");
+            if (parts.length >= 2) {
+              parsedStudent = { name: parts[0].trim(), status: parts[1].trim() };
             }
-            v490[v493].push(v492.name);
           }
-        });
-        const v491 = [];
-        if (v490.Done.length > 0) {
-          v491.push("<div style=\"margin-bottom: 0.15rem;\"><span style=\"color:#10b981;font-weight:700;\">Done (" + v490.Done.length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(v490.Done.join(", ")) + "</span></div>");
-        }
-        if (v490["Not Done"].length > 0) {
-          v491.push("<div style=\"margin-bottom: 0.15rem;\"><span style=\"color:#ef4444;font-weight:700;\">Not Done (" + v490["Not Done"].length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(v490["Not Done"].join(", ")) + "</span></div>");
-        }
-        if (v490.Partial.length > 0) {
-          v491.push("<div style=\"margin-bottom: 0.15rem;\"><span style=\"color:#f59e0b;font-weight:700;\">Partial (" + v490.Partial.length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(v490.Partial.join(", ")) + "</span></div>");
-        }
-        if (v490.Absent.length > 0) {
-          v491.push("<div style=\"margin-bottom: 0.15rem;\"><span style=\"color:var(--text-muted);font-weight:700;\">Absent (" + v490.Absent.length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(v490.Absent.join(", ")) + "</span></div>");
-        }
-        Object.keys(v490).forEach(v494 => {
-          if (["Done", "Not Done", "Incomplete", "Partial", "Absent"].includes(v494)) {
-            return;
-          }
-          if (v490[v494].length > 0) {
-            v491.push("<div style=\"margin-bottom: 0.15rem;\"><span style=\"font-weight:700;\">" + escapeHtml(v494) + " (" + v490[v494].length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(v490[v494].join(", ")) + "</span></div>");
-          }
-        });
-        v489 = "<div style=\"display:flex;flex-direction:column;gap:0.15rem;margin-top:0.35rem;font-size:0.78rem;line-height:1.4;\">" + v491.join("") + "</div>";
-      } else {
-        let v495 = v486.details || "";
-        if (v488.includes("homework") && v488.includes("track") && v495.includes("student ID")) {
-          const v496 = v495.match(/Set\s+status\s+([\w\s]+)\s+for\s+student\s+ID\s+([a-zA-Z0-9-]+)/i);
-          if (v496) {
-            const v497 = v496[1].trim();
-            const v498 = v496[2].trim();
-            const v499 = allStudents.find(v501 => String(v501.id) === String(v498));
-            const v500 = v499 ? v499.name : "Student (" + v498.substring(0, 8) + ")";
-            v495 = v500 + ": " + v497;
+          if (!parsedStudent) {
+            const m = det.match(/Set\s+status\s+([\w\s]+)\s+for\s+student\s+ID\s+([a-zA-Z0-9-]+)/i);
+            if (m) {
+              const st = allStudents.find(s => String(s.id) === String(m[2].trim()));
+              parsedStudent = { name: st ? st.name : "Student (" + m[2].trim().substring(0, 8) + ")", status: m[1].trim() };
+            }
           }
         }
-        v489 = "<div style=\"font-size:0.8rem; color:var(--text-muted)\">" + escapeHtml(v495) + "</div>";
-      }
-      return "\n                <div class=\"card\" style=\"margin-bottom:0.75rem; padding:1rem; border-left: 4px solid " + v487 + ";\">\n                    <div style=\"display:flex; justify-content:space-between; align-items:center; margin-bottom: 0.5rem;\">\n                        <span style=\"font-weight:700; font-size:0.9rem; color: var(--primary)\">" + escapeHtml(v486.teacher_name || "System") + "</span>\n                        <span style=\"font-size:0.7rem; color:var(--text-muted)\">" + timeAgo(v486.created_at) + "</span>\n                    </div>\n                    <div style=\"font-weight:600; font-size:0.85rem; margin-bottom: 0.25rem;\">" + escapeHtml(v486.action) + "</div>\n                    " + v489 + "\n                </div>";
-    }).join("");
-    if (v441) {
-      v420.innerHTML = v455;
-    } else {
-      v420.innerHTML = v449 + v455;
+        if (parsedStudent) {
+          if (curGroup && curGroup.action === log.action && curGroup.teacher_name === log.teacher_name && new Date(curGroup.created_at) - new Date(log.created_at) < 600000) {
+            curGroup.students.push(parsedStudent);
+          } else {
+            if (curGroup) grouped.push(curGroup);
+            curGroup = { ...log, isGroup: true, students: [parsedStudent] };
+          }
+        } else {
+          if (curGroup) {
+            grouped.push(curGroup);
+            curGroup = null;
+          }
+          grouped.push(log);
+        }
+      });
+      if (curGroup) grouped.push(curGroup);
+      return grouped;
     }
-    lucide.createIcons();
+
+    // Helper: render activity cards
+    function renderActivityCards(feedItems) {
+      if (feedItems.length === 0) {
+        return "<div class=\"empty-state\"><i data-lucide=\"activity\" style=\"width:48px;height:48px;color:var(--text-muted);opacity:0.3\"></i><p>No activity records found.</p></div>";
+      }
+      return feedItems.map(item => {
+        let borderCol = "var(--primary)";
+        let iconName = "activity";
+        const actLower = String(item.action).toLowerCase();
+        if (actLower.includes("attendance")) {
+          borderCol = "#10b981";
+          iconName = "calendar-check";
+        } else if (actLower.includes("homework")) {
+          borderCol = "#3b82f6";
+          iconName = "book-open";
+        } else if (actLower.includes("student")) {
+          borderCol = "#f59e0b";
+          iconName = "user-check";
+        } else if (actLower.includes("cas") || actLower.includes("rubric") || actLower.includes("mark")) {
+          borderCol = "#8b5cf6";
+          iconName = "award";
+        } else if (actLower.includes("routine")) {
+          borderCol = "#06b6d4";
+          iconName = "clock";
+        } else if (actLower.includes("leave")) {
+          borderCol = "#ec4899";
+          iconName = "file-text";
+        }
+
+        let detailContent = "";
+        if (item.isGroup) {
+          const cat = { Done: [], "Not Done": [], Partial: [], Absent: [] };
+          item.students.forEach(st => {
+            const s = st.status;
+            if (s === "Done") cat.Done.push(st.name);
+            else if (s === "Not Done") cat["Not Done"].push(st.name);
+            else if (s === "Incomplete" || s === "Partial") cat.Partial.push(st.name);
+            else if (s === "Absent") cat.Absent.push(st.name);
+            else {
+              if (!cat[s]) cat[s] = [];
+              cat[s].push(st.name);
+            }
+          });
+          const lines = [];
+          if (cat.Done.length > 0) lines.push("<div style=\"margin-bottom:0.15rem;\"><span style=\"color:#10b981;font-weight:700;\">Done (" + cat.Done.length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(cat.Done.join(", ")) + "</span></div>");
+          if (cat["Not Done"].length > 0) lines.push("<div style=\"margin-bottom:0.15rem;\"><span style=\"color:#ef4444;font-weight:700;\">Not Done (" + cat["Not Done"].length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(cat["Not Done"].join(", ")) + "</span></div>");
+          if (cat.Partial.length > 0) lines.push("<div style=\"margin-bottom:0.15rem;\"><span style=\"color:#f59e0b;font-weight:700;\">Partial (" + cat.Partial.length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(cat.Partial.join(", ")) + "</span></div>");
+          if (cat.Absent.length > 0) lines.push("<div style=\"margin-bottom:0.15rem;\"><span style=\"color:var(--text-muted);font-weight:700;\">Absent (" + cat.Absent.length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(cat.Absent.join(", ")) + "</span></div>");
+          Object.keys(cat).forEach(k => {
+            if (["Done", "Not Done", "Incomplete", "Partial", "Absent"].includes(k)) return;
+            if (cat[k].length > 0) lines.push("<div style=\"margin-bottom:0.15rem;\"><span style=\"font-weight:700;\">" + escapeHtml(k) + " (" + cat[k].length + "):</span> <span style=\"color:var(--text-main);\">" + escapeHtml(cat[k].join(", ")) + "</span></div>");
+          });
+          detailContent = "<div style=\"display:flex;flex-direction:column;gap:0.15rem;margin-top:0.35rem;font-size:0.78rem;line-height:1.4;\">" + lines.join("") + "</div>";
+        } else {
+          let detText = item.details || "";
+          if (actLower.includes("homework") && actLower.includes("track") && detText.includes("student ID")) {
+            const m = detText.match(/Set\s+status\s+([\w\s]+)\s+for\s+student\s+ID\s+([a-zA-Z0-9-]+)/i);
+            if (m) {
+              const st = allStudents.find(s => String(s.id) === String(m[2].trim()));
+              detText = (st ? st.name : "Student (" + m[2].trim().substring(0, 8) + ")") + ": " + m[1].trim();
+            }
+          }
+          detailContent = "<div style=\"font-size:0.8rem;color:var(--text-muted);margin-top:0.25rem;\">" + escapeHtml(detText) + "</div>";
+        }
+
+        const dateBadge = item.created_at ? formatDateLabel(item.created_at) : "";
+        const timeBadge = item.created_at ? timeAgo(item.created_at) : "";
+
+        return `
+          <div class="card" style="margin-bottom:0.75rem; padding:1rem; border-left: 4px solid ${borderCol};">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 0.35rem;">
+                  <span style="display:inline-flex; align-items:center; gap:0.35rem; font-weight:700; font-size:0.9rem; color: var(--primary);">
+                      <i data-lucide="${iconName}" style="width:15px;height:15px;color:${borderCol};"></i>
+                      ${escapeHtml(item.teacher_name || "Teacher")}
+                  </span>
+                  <div style="display:flex; align-items:center; gap:0.4rem;">
+                      ${dateBadge ? `<span style="font-size:0.72rem; color:var(--text-muted); background:#f8fafc; padding:0.15rem 0.45rem; border-radius:4px; border:1px solid #f1f5f9;">📅 ${dateBadge}</span>` : ""}
+                      <span style="font-size:0.7rem; color:var(--text-muted);">${timeBadge}</span>
+                  </div>
+              </div>
+              <div style="font-weight:600; font-size:0.85rem; margin-bottom: 0.2rem; color:var(--text-main);">${escapeHtml(item.action)}</div>
+              ${detailContent}
+          </div>
+        `;
+      }).join("");
+    }
+
+    // BRANCH 1: SPECIFIC TEACHER IS SELECTED -> LAST 7 DAYS ACTIVITY DETAIL
+    if (selectedActivityTeacherId) {
+      const now = new Date();
+      const sevenDaysAgo = new Date();
+      sevenDaysAgo.setDate(now.getDate() - 6);
+      sevenDaysAgo.setHours(0, 0, 0, 0);
+      const sevenDaysAgoIso = sevenDaysAgo.toISOString();
+      const sevenDaysAgoDate = sevenDaysAgoIso.split("T")[0];
+
+      let explicitDateAd = "";
+      if (v422) {
+        if (window.NepaliFunctions) {
+          explicitDateAd = window.NepaliFunctions.BS2AD(v422, "YYYY-MM-DD", "YYYY-MM-DD") || v422;
+        } else {
+          explicitDateAd = v422;
+        }
+      }
+
+      let actQuery = v1.from("teacher_activity").select("*").order("created_at", { ascending: false }).limit(300);
+      if (explicitDateAd) {
+        actQuery = actQuery.gte("created_at", explicitDateAd + "T00:00:00.000Z").lte("created_at", explicitDateAd + "T23:59:59.999Z");
+      } else {
+        actQuery = actQuery.gte("created_at", sevenDaysAgoIso);
+      }
+
+      if (teacherName) {
+        actQuery = actQuery.or(`teacher_id.eq.${selectedActivityTeacherId},teacher_name.eq.${teacherName}`);
+      } else {
+        actQuery = actQuery.eq("teacher_id", selectedActivityTeacherId);
+      }
+
+      let attQuery = v1.from("attendance").select("date, teacher_id, students(class)");
+      let hwQuery = v1.from("homework").select("*");
+      if (explicitDateAd) {
+        attQuery = attQuery.eq("date", explicitDateAd);
+        hwQuery = hwQuery.eq("date", explicitDateAd);
+      } else {
+        attQuery = attQuery.gte("date", sevenDaysAgoDate);
+        hwQuery = hwQuery.gte("date", sevenDaysAgoDate);
+      }
+
+      const [{ data: actData, error: actErr }, { data: attData }, { data: hwData }] = await Promise.all([
+        actQuery,
+        attQuery,
+        hwQuery
+      ]);
+
+      if (actErr) throw actErr;
+      const rawLogs = actData || [];
+      const teacherAtt = (attData || []).filter(a => a.teacher_id === selectedActivityTeacherId);
+      const teacherHw = (hwData || []).filter(h => h.teacher_id === selectedActivityTeacherId);
+
+      const actionsCount = rawLogs.length;
+      const daysActive = new Set(rawLogs.map(l => (l.created_at || "").split("T")[0]).filter(Boolean)).size;
+      const hwCount = teacherHw.length;
+      const classesMarked = new Set(teacherAtt.map(a => a.students?.class).filter(Boolean)).size;
+
+      // 7-day stat pills for selected teacher
+      v421.innerHTML = `
+        <div class="stat-pill" style="flex:1">
+            <i data-lucide="activity" style="width:16px;height:16px;color:var(--primary);margin-right:0.25rem;"></i>
+            <div><div class="num">${actionsCount}</div><div class="lbl">Actions (Last 7 Days)</div></div>
+        </div>
+        <div class="stat-pill" style="flex:1">
+            <i data-lucide="calendar-check" style="width:16px;height:16px;color:var(--primary);margin-right:0.25rem;"></i>
+            <div><div class="num">${daysActive} / 7</div><div class="lbl">Days Active</div></div>
+        </div>
+        <div class="stat-pill" style="flex:1">
+            <i data-lucide="book-open" style="width:16px;height:16px;color:var(--primary);margin-right:0.25rem;"></i>
+            <div><div class="num">${hwCount}</div><div class="lbl">HW Given (Last 7 Days)</div></div>
+        </div>
+        <div class="stat-pill" style="flex:1">
+            <i data-lucide="users" style="width:16px;height:16px;color:var(--primary);margin-right:0.25rem;"></i>
+            <div><div class="num">${classesMarked}</div><div class="lbl">Classes Marked</div></div>
+        </div>
+      `;
+
+      // Group and sort: latest at first, oldest at last
+      const groupedLogs = formatAndGroupActivities(rawLogs);
+      groupedLogs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+      let feedHeader = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+            <h3 style="margin:0;font-size:1rem;color:var(--text-main);font-weight:700;">
+                ${escapeHtml(teacherName)}'s Activity Detail ${explicitDateAd ? `(${formatDateLabel(explicitDateAd)})` : "(Last 7 Days)"}
+            </h3>
+            <span style="font-size:0.72rem;color:var(--text-muted);background:#f1f5f9;padding:0.2rem 0.6rem;border-radius:999px;">Latest at First</span>
+        </div>
+      `;
+
+      v420.innerHTML = feedHeader + renderActivityCards(groupedLogs);
+
+    } else {
+      // BRANCH 2: SPECIFIC TEACHER IS NOT SELECTED -> DO AS PREVIOUSLY (TODAY'S OVERVIEW)
+      const todayLocal = window.getLocalToday ? window.getLocalToday() : new Date().toISOString().split("T")[0];
+      const dateVal = v422 || todayLocal;
+      let dateAd = dateVal;
+      if (window.NepaliFunctions) {
+        dateAd = window.NepaliFunctions.BS2AD(dateVal, "YYYY-MM-DD", "YYYY-MM-DD") || dateVal;
+      }
+
+      let actQuery = v1.from("teacher_activity").select("*").order("created_at", { ascending: false }).limit(200);
+      if (dateAd) {
+        actQuery = actQuery.gte("created_at", dateAd + "T00:00:00.000Z").lte("created_at", dateAd + "T23:59:59.999Z");
+      }
+
+      const [{ data: actData, error: actErr }, { data: attData, error: attErr }, { data: hwData, error: hwErr }] = await Promise.all([
+        actQuery,
+        v1.from("attendance").select("date, students(class)").eq("date", dateAd),
+        v1.from("homework").select("*").eq("date", dateAd)
+      ]);
+
+      if (actErr) throw actErr;
+      if (attErr) throw attErr;
+      if (hwErr) throw hwErr;
+
+      const rawLogs = actData || [];
+      const attList = attData || [];
+      const hwList = hwData || [];
+
+      const classesSet = new Set();
+      attList.forEach(a => { if (a.students?.class) classesSet.add(a.students.class); });
+      const classesCount = classesSet.size;
+      const hwCount = hwList.length;
+      const todaysLogs = rawLogs.filter(l => (l.created_at || "").startsWith(dateAd));
+      const teachersActiveCount = new Set(todaysLogs.map(l => l.teacher_name).filter(Boolean)).size;
+
+      // Previous stat pills
+      v421.innerHTML = `
+        <div class="stat-pill" style="flex:1">
+            <i data-lucide="calendar-check" style="width:16px;height:16px;color:var(--primary);margin-right:0.25rem;"></i>
+            <div><div class="num">${classesCount}</div><div class="lbl">Classes Marked</div></div>
+        </div>
+        <div class="stat-pill" style="flex:1">
+            <i data-lucide="book-open" style="width:16px;height:16px;color:var(--primary);margin-right:0.25rem;"></i>
+            <div><div class="num">${hwCount}</div><div class="lbl">HW Given</div></div>
+        </div>
+        <div class="stat-pill" style="flex:1">
+            <i data-lucide="users" style="width:16px;height:16px;color:var(--primary);margin-right:0.25rem;"></i>
+            <div><div class="num">${teachersActiveCount}</div><div class="lbl">Teachers Active</div></div>
+        </div>
+      `;
+
+      // Teacher action map for today
+      const teacherMap = {};
+      todaysLogs.forEach(l => {
+        const tn = l.teacher_name;
+        if (!tn) return;
+        if (!teacherMap[tn]) {
+          const tObj = allTeachers.find(t => t.full_name === tn);
+          teacherMap[tn] = { id: tObj ? tObj.id : "", count: 0, lastAction: l.created_at };
+        }
+        teacherMap[tn].count++;
+        if (new Date(l.created_at) > new Date(teacherMap[tn].lastAction)) {
+          teacherMap[tn].lastAction = l.created_at;
+        }
+      });
+
+      let cardsGrid = "<div style=\"display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-bottom:1.5rem;\">";
+      if (Object.keys(teacherMap).length === 0) {
+        cardsGrid += "<div style=\"grid-column:1/-1;text-align:center;padding:1rem;color:var(--text-muted);font-size:0.9rem;\">No teacher activity recorded for today.</div>";
+      } else {
+        Object.entries(teacherMap).forEach(([tn, info]) => {
+          if (!info) return;
+          cardsGrid += `
+            <div class="card" onclick="window.loadActivityLog(true, '${escapeHtml(info.id)}')" style="cursor:pointer;padding:1rem;">
+                <div style="font-weight:700;color:var(--primary);margin-bottom:0.25rem;">${escapeHtml(tn)}</div>
+                <div style="font-size:0.8rem;color:var(--text-muted);display:flex;justify-content:space-between;">
+                    <span>${info.count} actions today</span>
+                    <span>${timeAgo(info.lastAction)}</span>
+                </div>
+            </div>
+          `;
+        });
+      }
+      cardsGrid += "</div>";
+
+      // Group and sort feed: latest at first, oldest at last
+      const groupedLogs = formatAndGroupActivities(rawLogs);
+      groupedLogs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+      let feedHeader = "<h3 style=\"margin-bottom:0.75rem;font-size:1rem;\">Recent Activity Feed</h3>";
+      v420.innerHTML = cardsGrid + feedHeader + renderActivityCards(groupedLogs);
+    }
+
+    if (window.lucide) {
+      lucide.createIcons();
+    }
     activityCache[v424] = {
       summaryHtml: v421.innerHTML,
       feedHtml: v420.innerHTML
     };
     lastFetch[v424] = v423;
-  } catch (v502) {
-    console.error("Activity log error:", v502);
-    v420.innerHTML = "<p style=\"text-align:center; padding:2rem; color:var(--error)\">Error loading logs: " + v502.message + "</p>";
+  } catch (err) {
+    console.error("Activity log error:", err);
+    v420.innerHTML = "<p style=\"text-align:center; padding:2rem; color:var(--error)\">Error loading logs: " + err.message + "</p>";
   }
 };
 const style = document.createElement("style");
@@ -2631,7 +3129,7 @@ window.renderAdminDashboard = async function (v503 = false) {
     }
     lastFetch[v506] = v518;
     const v519 = formatDateLabel(getLocalToday());
-    let v520 = "\n            <div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;flex-wrap:wrap;gap:1rem;\">\n                <div>\n                    <h2 style=\"margin-bottom:0.25rem; display: flex; align-items: center; gap: 0.5rem;\">\n                        Welcome, Admin\n                        <button class=\"btn btn-icon\" onclick=\"window.loadInitialData(true)\" title=\"Force Refresh Data\" style=\"padding: 4px; height: auto; width: auto; background: transparent; border: none; cursor: pointer;\">\n                            <i data-lucide=\"refresh-cw\" style=\"width:16px;height:16px; color: var(--text-muted);\"></i>\n                        </button>\n                    </h2>\n                    <p style=\"color:var(--text-muted);font-size:0.85rem;\">" + escapeHtml(v519) + "</p>\n                </div>\n                <button class=\"btn btn-secondary btn-icon\" onclick=\"exportAllData()\" title=\"Export All Data\" style=\"background:#e0e7ff;color:var(--primary);\">\n                    <i data-lucide=\"download\" style=\"width:20px;height:20px;\"></i>\n                </button>\n            </div>\n\n            <div style=\"display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-bottom:1.5rem;\">\n                <div class=\"card\" style=\"padding:1rem;background:#eff6ff;color:#1e3a8a;border:none;\">\n                    <div style=\"display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;\">\n                        <i data-lucide=\"users\" style=\"width:20px;height:20px;\"></i>\n                        <span style=\"font-size:0.8rem;font-weight:600;text-transform:uppercase;\">Total Students</span>\n                    </div>\n                    <div style=\"font-size:1.8rem;font-weight:800;\">" + v511 + "</div>\n                </div>\n                <div class=\"card\" style=\"padding:1rem;background:#dcfce7;color:#14532d;border:none;\">\n                    <div style=\"display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;\">\n                        <i data-lucide=\"user-check\" style=\"width:20px;height:20px;\"></i>\n                        <span style=\"font-size:0.8rem;font-weight:600;text-transform:uppercase;\">Present</span>\n                    </div>\n                    <div style=\"font-size:1.8rem;font-weight:800;\">" + v513 + "</div>\n                </div>\n                <div class=\"card\" style=\"padding:1rem;background:#fee2e2;color:#7f1d1d;border:none;\">\n                    <div style=\"display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;\">\n                        <i data-lucide=\"user-x\" style=\"width:20px;height:20px;\"></i>\n                        <span style=\"font-size:0.8rem;font-weight:600;text-transform:uppercase;\">Absent</span>\n                    </div>\n                    <div style=\"font-size:1.8rem;font-weight:800;\">" + v514 + "</div>\n                </div>\n                <div class=\"card\" style=\"padding:1rem;background:#ffedd5;color:#7c2d12;border:none;\">\n                    <div style=\"display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;\">\n                        <i data-lucide=\"clock\" style=\"width:20px;height:20px;\"></i>\n                        <span style=\"font-size:0.8rem;font-weight:600;text-transform:uppercase;\">Late</span>\n                    </div>\n                    <div style=\"font-size:1.8rem;font-weight:800;\">" + v515 + "</div>\n                </div>\n            </div>\n\n            <h3 style=\"margin-bottom:0.75rem;font-size:1rem;\">Today's Absentees</h3>\n            <div class=\"att-card\" style=\"margin-bottom:1.5rem;\">\n                " + (v516.length === 0 ? "<div style=\"padding:1rem;text-align:center;color:var(--text-muted);font-size:0.9rem;\">All students present today.</div>" : v516.map(v530 => "\n                    <div class=\"att-row\">\n                        <div>\n                            <div class=\"att-name\">" + escapeHtml(v530.name) + "</div>\n                            <div class=\"att-roll\">Roll: " + v530.roll + "</div>\n                        </div>\n                        <div style=\"background:#fee2e2;color:#ef4444;padding:0.25rem 0.5rem;border-radius:4px;font-size:0.8rem;font-weight:700;\">\n                            " + escapeHtml(v530.class) + "\n                        </div>\n                    </div>").join("")) + "\n            </div>\n\n            <h3 style=\"margin-bottom:0.75rem;font-size:1rem;\">Term Absence Records (Last 60 Days)</h3>\n            <div style=\"overflow-x:auto;background:white;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.05);\">\n                " + (v517.length === 0 ? "<div style=\"padding:1rem;text-align:center;color:var(--text-muted);font-size:0.9rem;\">No absence records found.</div>" : "<table class=\"marks-table\">\n                        <thead>\n                            <tr>\n                                <th>Student Name</th>\n                                <th>Class</th>\n                                <th>Roll</th>\n                                <th style=\"text-align:center;\">Times Absent</th>\n                            </tr>\n                        </thead>\n                        <tbody>\n                            " + v517.map(v531 => "\n                                <tr>\n                                    <td>" + escapeHtml(v531.name) + "</td>\n                                    <td>" + escapeHtml(v531.class) + "</td>\n                                    <td>" + v531.roll + "</td>\n                                    <td style=\"text-align:center;font-weight:700;color:var(--error);\">" + v531.count + "</td>\n                                </tr>\n                            ").join("") + "\n                        </tbody>\n                    </table>") + "\n            </div>\n        ";
+    let v520 = "\n            <div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;flex-wrap:wrap;gap:1rem;\">\n                <div>\n                    <h2 style=\"margin-bottom:0.25rem; display: flex; align-items: center; gap: 0.5rem;\">\n                        Welcome, Admin\n                        <button class=\"btn btn-icon\" onclick=\"window.loadInitialData(true)\" title=\"Force Refresh Data\" style=\"padding: 4px; height: auto; width: auto; background: transparent; border: none; cursor: pointer;\">\n                            <i data-lucide=\"refresh-cw\" style=\"width:16px;height:16px; color: var(--text-muted);\"></i>\n                        </button>\n                    </h2>\n                    <p style=\"color:var(--text-muted);font-size:0.85rem;\">" + escapeHtml(v519) + "</p>\n                </div>\n                <button class=\"btn btn-secondary btn-icon\" onclick=\"exportAllData()\" title=\"Export All Data\" style=\"background:#e0e7ff;color:var(--primary);\">\n                    <i data-lucide=\"download\" style=\"width:20px;height:20px;\"></i>\n                </button>\n            </div>\n\n            <div style=\"display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-bottom:1.5rem;\">\n                <div class=\"card\" style=\"padding:1rem;background:#eff6ff;color:#1e3a8a;border:none;\">\n                    <div style=\"display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;\">\n                        <i data-lucide=\"users\" style=\"width:20px;height:20px;\"></i>\n                        <span style=\"font-size:0.8rem;font-weight:600;text-transform:uppercase;\">Total Students</span>\n                    </div>\n                    <div style=\"font-size:1.8rem;font-weight:800;\">" + v511 + "</div>\n                </div>\n                <div class=\"card\" style=\"padding:1rem;background:#dcfce7;color:#14532d;border:none;\">\n                    <div style=\"display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;\">\n                        <i data-lucide=\"user-check\" style=\"width:20px;height:20px;\"></i>\n                        <span style=\"font-size:0.8rem;font-weight:600;text-transform:uppercase;\">Present</span>\n                    </div>\n                    <div style=\"font-size:1.8rem;font-weight:800;\">" + v513 + "</div>\n                </div>\n                <div class=\"card\" style=\"padding:1rem;background:#fee2e2;color:#7f1d1d;border:none;\">\n                    <div style=\"display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;\">\n                        <i data-lucide=\"user-x\" style=\"width:20px;height:20px;\"></i>\n                        <span style=\"font-size:0.8rem;font-weight:600;text-transform:uppercase;\">Absent</span>\n                    </div>\n                    <div style=\"font-size:1.8rem;font-weight:800;\">" + v514 + "</div>\n                </div>\n                <div class=\"card\" style=\"padding:1rem;background:#ffedd5;color:#7c2d12;border:none;\">\n                    <div style=\"display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;\">\n                        <i data-lucide=\"clock\" style=\"width:20px;height:20px;\"></i>\n                        <span style=\"font-size:0.8rem;font-weight:600;text-transform:uppercase;\">Late</span>\n                    </div>\n                    <div style=\"font-size:1.8rem;font-weight:800;\">" + v515 + "</div>\n                </div>\n            </div>\n\n            <h3 style=\"margin-bottom:0.75rem;font-size:1rem;\">Today's Absentees</h3>\n            <div class=\"att-card\" style=\"margin-bottom:1.5rem;\">\n                " + (v516.length === 0 ? "<div style=\"padding:1rem;text-align:center;color:var(--text-muted);font-size:0.9rem;\">All students present today.</div>" : v516.map(v530 => "\n                    <div class=\"att-row\">\n                        <div>\n                            <div class=\"att-name\">" + escapeHtml(v530.name) + "</div>\n                            <div class=\"att-roll\">Roll: " + v530.roll + "</div>\n                        </div>\n                        <div style=\"background:#fee2e2;color:#ef4444;padding:0.25rem 0.5rem;border-radius:4px;font-size:0.8rem;font-weight:700;\">\n                            " + escapeHtml(v530.class) + "\n                        </div>\n                    </div>").join("")) + "\n            </div>\n\n            <h3 style=\"margin-bottom:0.75rem;font-size:1rem;\">Term Absence Records (Last 60 Days)</h3>\n            <div style=\"overflow-x:auto;background:white;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.05);\">\n                " + (v517.length === 0 ? "<div style=\"padding:1rem;text-align:center;color:var(--text-muted);font-size:0.9rem;\">No absence records found.</div>" : "<table class=\"marks-table\">\n                        <thead>\n                            <tr>\n                                <th style=\"padding:0.65rem 0.75rem;\">Student Name</th>\n                                <th style=\"padding:0.65rem 0.75rem;\">Class</th>\n                                <th style=\"padding:0.65rem 0.75rem; text-align:center;\">Roll</th>\n                                <th style=\"padding:0.65rem 0.75rem; text-align:center;\">Times Absent</th>\n                            </tr>\n                        </thead>\n                        <tbody>\n                            " + v517.map(v531 => "\n                                <tr>\n                                    <td style=\"padding:0.6rem 0.75rem;\">" + escapeHtml(v531.name) + "</td>\n                                    <td style=\"padding:0.6rem 0.75rem; white-space:nowrap;\">" + escapeHtml(v531.class) + "</td>\n                                    <td style=\"padding:0.6rem 0.75rem; text-align:center; white-space:nowrap;\">" + escapeHtml(String(v531.roll)) + "</td>\n                                    <td style=\"padding:0.6rem 0.75rem; text-align:center; font-weight:700; color:var(--error);\">" + v531.count + "</td>\n                                </tr>\n                            ").join("") + "\n                        </tbody>\n                    </table>") + "\n            </div>\n        ";
     v504.innerHTML = v520;
     lucide.createIcons();
   } catch (v532) {
@@ -2639,12 +3137,7 @@ window.renderAdminDashboard = async function (v503 = false) {
     v504.innerHTML = "<p style=\"text-align:center;padding:2rem;color:var(--error)\">Error loading dashboard: " + v532.message + "</p>";
   }
 };
-window.renderTeachers = renderTeachers;
-window.switchTab = switchTab;
 window.logout = logout;
-window.exportAllData = exportAllData;
-window.openEditTeacherForm = openEditTeacherForm;
-window.applyStudentFilters = applyStudentFilters;
 window.exportAttendanceRangeExcel = async function () {
   const v533 = document.getElementById("report-att-class").value;
   const v534 = document.getElementById("report-att-start").value;
@@ -2717,7 +3210,7 @@ window.initNepaliReportsDropdowns = function () {
   if (v554.children.length > 0) {
     return;
   }
-  if (window.NepaliFunctions) {
+  if (window.NepaliFunctions?.BS?.GetMonths && window.NepaliFunctions?.BS?.GetCurrentDate) {
     const v556 = window.NepaliFunctions.BS.GetMonths();
     v555.innerHTML = v556.map((v560, v561) => "<option value=\"" + (v561 + 1) + "\">" + v560 + "</option>").join("");
     const v557 = window.NepaliFunctions.BS.GetCurrentDate();
@@ -3033,6 +3526,9 @@ window.openEditParentForm = function (v666) {
   lucide.createIcons();
   document.getElementById("edit-parent-form").addEventListener("submit", async v676 => {
     v676.preventDefault();
+    const submitBtn = v676.target.querySelector('button[type="submit"]');
+    if (submitBtn?.disabled) return;
+    const origBtnText = submitBtn ? submitBtn.textContent : "";
     const v677 = v676.target.querySelector("input[name=\"can_view_portal\"]");
     const v678 = v677 ? v677.checked : false;
     const v679 = v676.target.querySelector("input[name=\"can_view_marks\"]");
@@ -3040,6 +3536,7 @@ window.openEditParentForm = function (v666) {
     const v_cas_input = v676.target.querySelector("input[name=\"can_view_cas\"]");
     const v_cas_val = v_cas_input ? v_cas_input.checked : false;
     const v681 = Array.from(v676.target.querySelectorAll(".student-link-check:checked")).map(v682 => v682.value);
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Saving..."; }
     try {
       toast("Updating parent access...");
       const v683 = {
@@ -3086,6 +3583,7 @@ window.openEditParentForm = function (v666) {
       console.error("Save failed:", v689);
       alert("Failed to save: " + v689.message + "\n\nCheck if you are still logged in as Admin.");
       toast("Save failed");
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origBtnText || "Save Settings"; }
     }
   });
 };
@@ -3153,7 +3651,7 @@ window.setAllParentsCasVisibility = async function (visible) {
   }
   try {
     toast(`Setting all parent CAS to ${visibleText}...`);
-    const { data: parents, error: fetchErr } = await v1.from("profiles").select("id, assigned_classes").eq("role", "parent");
+    const { data: parents, error: fetchErr } = await v1.from("profiles").select("id, assigned_classes, can_view_marks").eq("role", "parent");
     if (fetchErr) {
       throw fetchErr;
     }
@@ -3165,7 +3663,7 @@ window.setAllParentsCasVisibility = async function (visible) {
       } catch (e) {}
       let updatedAssigned = {};
       if (Array.isArray(parsed)) {
-        updatedAssigned = { studentIds: parsed, can_view_marks: true, can_view_cas: visible };
+        updatedAssigned = { studentIds: parsed, can_view_marks: p.can_view_marks ?? true, can_view_cas: visible };
       } else {
         updatedAssigned = { ...parsed, can_view_cas: visible };
       }
@@ -3232,7 +3730,7 @@ window.openAddTeacherForm = function () {
       await loadTeachers(true);
       setTimeout(() => {
         if (window.confirm("Would you like to assign a homeroom class to " + v699.full_name + " now?")) {
-          const v705 = allTeachers.find(v706 => v706.email === v699.email);
+          const v705 = allTeachers.find(v706 => String(v706.email || "").toLowerCase() === String(v699.email || "").trim().toLowerCase());
           if (v705) {
             window.openEditTeacherForm(v705.id);
           }
@@ -3291,6 +3789,7 @@ window.populateTraceStudents = function () {
   }
   if (!v718) {
     v719.innerHTML = "<option value=\"\">Select Student</option>";
+    window.loadStudentTrace();
     return;
   }
   const v720 = allStudents.filter(v721 => v721.class === v718).sort((v722, v723) => {
@@ -3299,67 +3798,471 @@ window.populateTraceStudents = function () {
     return v724 - v725;
   });
   v719.innerHTML = "<option value=\"\">Select Student</option>" + v720.map(v726 => "<option value=\"" + v726.id + "\">Roll " + v726.roll + ": " + escapeHtml(v726.name) + "</option>").join("");
+  window.loadStudentTrace();
 };
 window.loadStudentTrace = async function () {
-  const v727 = document.getElementById("trace-student-select").value;
-  const v728 = document.getElementById("trace-date-filter").value;
+  const v727 = document.getElementById("trace-student-select")?.value || "";
+  const v728 = document.getElementById("trace-date-filter")?.value?.trim() || "";
   const v729 = document.getElementById("student-trace-content");
-  if (!v727 || !v729) {
+  if (!v729) {
     return;
   }
+
+  // BRANCH 1: WHEN SPECIFIC STUDENT IS NOT SELECTED -> DO AS PREVIOUSLY
+  if (!v727) {
+    v729.innerHTML = `
+      <div class="empty-state">
+          <i data-lucide="user-search" style="width:48px; height:48px; opacity:0.3; margin-bottom:1rem;"></i>
+          <p>Select a student to view their complete activity history.</p>
+      </div>
+    `;
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+    return;
+  }
+
+  // BRANCH 2: WHEN SPECIFIC STUDENT IS SELECTED -> LAST 7 DAYS ACTIVITY DETAIL (LATEST TO OLDEST)
   try {
-    v729.innerHTML = "<div class=\"spinner-wrap\"><div class=\"spinner\"></div><p>Aggregating student data...</p></div>";
-    let v730 = v1.from("hw_status").select("status, hw_id, homework(subject, date, task)").eq("student_id", v727);
-    const [v731, v732, v733, v734] = await Promise.all([v1.from("attendance").select("status, date").eq("student_id", v727), v730, v1.from("marks").select("*").eq("student_id", v727), v1.from("fees").select("*").eq("student_id", v727)]);
-    const v735 = v731.data || [];
-    let v736 = v732.data || [];
-    const v737 = v733.data || [];
-    const v738 = v734.data || [];
-    let v739 = v728;
-    if (v728 && window.NepaliFunctions) {
-      v739 = window.NepaliFunctions.BS2AD(v728, "YYYY-MM-DD", "YYYY-MM-DD") || v728;
-    }
-    if (v728) {
-      v736 = v736.filter(v746 => v746.homework?.date === v739);
-    }
-    v736.sort((v747, v748) => {
-      const v749 = v747.homework?.date || "";
-      const v750 = v748.homework?.date || "";
-      return v750.localeCompare(v749);
-    });
-    const v740 = v735.length;
-    const v741 = v735.filter(v751 => v751.status === "P" || v751.status === "Present").length;
-    const v742 = v740 > 0 ? Math.round(v741 / v740 * 100) : 0;
-    let v743 = 0;
-    let v744 = 0;
-    v738.forEach(v752 => {
-      v743 += v752.total_fee || 0;
-      v744 += v752.paid_amount || 0;
-    });
-    const v745 = v743 - v744;
-    v729.innerHTML = "\n            <div style=\"display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:1rem;\">\n                <div class=\"card\" style=\"padding:1rem; border-left:4px solid var(--primary);\">\n                    <div style=\"font-size:0.7rem; color:var(--text-muted); font-weight:700; text-transform:uppercase;\">Attendance</div>\n                    <div style=\"font-size:1.5rem; font-weight:800;\">" + v742 + "%</div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted);\">" + v741 + "/" + v740 + " Days Present</div>\n                </div>\n                <div class=\"card\" style=\"padding:1rem; border-left:4px solid " + (v745 > 0 ? "var(--error)" : "var(--success)") + ";\">\n                    <div style=\"font-size:0.7rem; color:var(--text-muted); font-weight:700; text-transform:uppercase;\">Financial Due</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:" + (v745 > 0 ? "var(--error)" : "var(--success)") + "\">Rs." + v745 + "</div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted);\">Paid: Rs." + v744 + "</div>\n                </div>\n            </div>\n\n            <div class=\"card\" style=\"margin-bottom:1rem;\">\n                <div style=\"padding:1rem; font-weight:700; border-bottom:1px solid #f1f5f9;\">Academic Performance (Marks)</div>\n                <div style=\"padding:1rem;\">\n                    " + (v737.length === 0 ? "<p style=\"font-size:0.85rem; color:var(--text-muted);\">No marks recorded yet.</p>" : "<div style=\"max-height:200px; overflow-y:auto;\">\n                            <table style=\"width:100%; font-size:0.85rem; border-collapse:collapse;\">\n                                <thead style=\"text-align:left; color:var(--text-muted); border-bottom:1px solid #f1f5f9;\">\n                                    <tr><th style=\"padding:0.5rem 0;\">Subject</th><th>Term</th><th style=\"text-align:center;\">Mark</th><th style=\"text-align:right;\">Grade</th></tr>\n                                </thead>\n                                <tbody>\n                                    " + v737.map(v753 => {
-      const v754 = v753.term && v753.term.toLowerCase().includes("mid");
-      const v755 = v754 ? 50 : 100;
-      const v756 = v754 ? v753.value * 2 : v753.value;
-      const v757 = v756 >= 90 ? "A+" : v756 >= 80 ? "A" : v756 >= 70 ? "B+" : v756 >= 60 ? "B" : v756 >= 50 ? "C+" : v756 >= 40 ? "C" : v756 >= 35 ? "D" : "NG";
-      const v758 = v756 >= 80 ? "#10b981" : v756 >= 60 ? "#2563eb" : v756 >= 40 ? "#d97706" : "#dc2626";
-      return "\n                                            <tr style=\"border-bottom:1px solid #f8fafc;\">\n                                                <td style=\"padding:0.5rem 0; font-weight:600;\">" + escapeHtml(v753.subject) + "</td>\n                                                <td>" + escapeHtml(v753.term) + "</td>\n                                                <td style=\"font-weight:700; color:var(--text-main); text-align:center;\">" + v753.value + "/" + v755 + "</td>\n                                                <td style=\"font-weight:800; color:" + v758 + "; text-align:right;\">" + v757 + "</td>\n                                            </tr>\n                                        ";
-    }).join("") + "\n                                </tbody>\n                            </table>\n                        </div>") + "\n                </div>\n            </div>\n\n            <div class=\"card\">\n                <div style=\"padding:1rem; font-weight:700; border-bottom:1px solid #f1f5f9;\">Recent Homework Activity</div>\n                <div style=\"padding:0.5rem;\">\n                    " + (v736.length === 0 ? "<p style=\"text-align:center; color:var(--text-muted); padding:2rem; font-size:0.85rem;\">No homework found " + (v728 ? "for " + v728 : "yet") + ".</p>" : "<div style=\"display:flex; flex-direction:column; gap:0.5rem;\">\n                            " + v736.slice(0, 20).map(v759 => {
-      const v760 = v759.homework || {
-        subject: "Unknown",
-        date: "N/A"
-      };
-      let v761 = (v759.status || "NOT TRACKED").toUpperCase();
-      if (v761 === "NOT DONE") {
-        v761 = "NOT TRACKED";
+    v729.innerHTML = "<div class=\"spinner-wrap\"><div class=\"spinner\"></div><p>Aggregating student activity (Last 7 Days)...</p></div>";
+
+    // Ensure allStudents cache is loaded
+    if (!allStudents || allStudents.length === 0) {
+      try {
+        const { data: sData } = await v1.from("students").select("id, name, class, roll, parents, mobile");
+        allStudents = sortStudentsList(sData || []);
+      } catch (err) {
+        console.warn("Failed to load allStudents in loadStudentTrace:", err);
       }
-      const v762 = v761 === "DONE" ? "#1e293b" : v761 === "INCOMPLETE" ? "#f59e0b" : "#ef4444";
-      return "\n                                    <div style=\"display:flex; justify-content:space-between; align-items:center; background:#fff; padding:0.75rem 1rem; border-radius:0.75rem; border:1px solid #f1f5f9;\">\n                                        <div>\n                                            <div style=\"font-size:0.95rem; font-weight:700; color:#1e293b;\">" + escapeHtml(v760.subject) + "</div>\n                                            <div style=\"font-size:0.75rem; color:var(--text-muted);\">" + formatDateLabel(v760.date) + "</div>\n                                        </div>\n                                        <div style=\"font-size:0.85rem; font-weight:800; color:" + v762 + ";\">" + v761 + "</div>\n                                    </div>\n                                ";
-    }).join("") + "\n                        </div>") + "\n                </div>\n            </div>\n        ";
-    lucide.createIcons();
-  } catch (v763) {
-    console.error("Trace Error:", v763);
-    v729.innerHTML = "<div class=\"empty-state\"><p>Error loading student trace. Please try again.</p></div>";
+    }
+    const studentObj = allStudents.find(s => String(s.id) === String(v727));
+
+    // Calculate 7-day range (today + past 6 days)
+    const now = new Date();
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(now.getDate() - 6);
+    sevenDaysAgo.setHours(0, 0, 0, 0);
+    const sevenDaysAgoIso = sevenDaysAgo.toISOString();
+    const sevenDaysAgoDate = sevenDaysAgoIso.split("T")[0];
+
+    let explicitDateAd = "";
+    if (v728) {
+      if (window.NepaliFunctions) {
+        explicitDateAd = window.NepaliFunctions.BS2AD(v728, "YYYY-MM-DD", "YYYY-MM-DD") || v728;
+      } else {
+        explicitDateAd = v728;
+      }
+    }
+
+    // Parallel fetch all data sources
+    const [attRes, hwStatusRes, marksRes, feesRes, teacherActRes, leaveRes, classHwRes, casRes] = await Promise.all([
+      v1.from("attendance").select("id, status, date, created_at").eq("student_id", v727),
+      v1.from("hw_status").select("id, status, created_at, hw_id, homework(id, subject, date, task, teacher_id)").eq("student_id", v727),
+      v1.from("marks").select("*").eq("student_id", v727),
+      v1.from("fees").select("*").eq("student_id", v727),
+      v1.from("teacher_activity").select("*").gte("created_at", sevenDaysAgoIso).order("created_at", { ascending: false }).limit(200),
+      v1.from("leave_applications").select("*").eq("student_id", v727),
+      studentObj?.class ? v1.from("homework").select("*").eq("class", studentObj.class).gte("date", sevenDaysAgoDate) : Promise.resolve({ data: [] }),
+      v1.from("cas_student_portfolio_log").select("*").eq("student_id", v727)
+    ]);
+
+    const allAtt = attRes.data || [];
+    const hwStatusList = hwStatusRes.data || [];
+    const allMarks = marksRes.data || [];
+    const allFees = feesRes.data || [];
+    const rawTeacherActs = teacherActRes.data || [];
+    const leaveList = leaveRes.data || [];
+    const classHwList = classHwRes.data || [];
+    const casList = casRes.data || [];
+
+    // Filter and build unified student activities list
+    const studentActivities = [];
+
+    // 1. Attendance events
+    allAtt.forEach(a => {
+      const attDateStr = (a.date || "").split("T")[0];
+      const inRange = explicitDateAd ? (attDateStr === explicitDateAd) : (attDateStr >= sevenDaysAgoDate || (a.created_at && a.created_at >= sevenDaysAgoIso));
+      if (!inRange) return;
+
+      const s = (a.status || "").toUpperCase();
+      let label = "Present";
+      let color = "#10b981";
+      let bg = "#ecfdf5";
+      if (s === "A" || s === "ABSENT") {
+        label = "Absent";
+        color = "#ef4444";
+        bg = "#fef2f2";
+      } else if (s === "L" || s === "LATE") {
+        label = "Late";
+        color = "#f59e0b";
+        bg = "#fffbeb";
+      } else if (s === "H" || s === "HOLIDAY" || s === "LEAVE") {
+        label = "Holiday / Leave";
+        color = "#6366f1";
+        bg = "#eef2ff";
+      }
+
+      studentActivities.push({
+        type: "Attendance",
+        date: attDateStr,
+        timestamp: a.created_at || (attDateStr + "T09:30:00.000Z"),
+        title: "Attendance: " + label,
+        details: "Student was marked " + label + " on " + formatDateLabel(attDateStr) + ".",
+        badgeText: label,
+        badgeColor: color,
+        badgeBg: bg,
+        icon: "calendar-check",
+        accentColor: color
+      });
+    });
+
+    // 2. Homework events
+    const seenHwIds = new Set();
+    hwStatusList.forEach(hs => {
+      const hw = hs.homework;
+      if (!hw) return;
+      seenHwIds.add(hw.id || hs.hw_id);
+      const hwDateStr = (hw.date || "").split("T")[0];
+      const inRange = explicitDateAd ? (hwDateStr === explicitDateAd) : (hwDateStr >= sevenDaysAgoDate || (hs.created_at && hs.created_at >= sevenDaysAgoIso));
+      if (!inRange) return;
+
+      let st = (hs.status || "Not Tracked").toUpperCase();
+      if (st === "NOT DONE") st = "NOT TRACKED";
+      let color = "#64748b";
+      let bg = "#f1f5f9";
+      if (st === "DONE") {
+        color = "#10b981";
+        bg = "#ecfdf5";
+      } else if (st === "INCOMPLETE" || st === "PARTIAL") {
+        color = "#f59e0b";
+        bg = "#fffbeb";
+      } else if (st === "ABSENT") {
+        color = "#ef4444";
+        bg = "#fef2f2";
+      }
+
+      studentActivities.push({
+        type: "Homework",
+        date: hwDateStr,
+        timestamp: hs.created_at || hw.created_at || (hwDateStr + "T14:00:00.000Z"),
+        title: "Homework: " + (hw.subject || "General"),
+        details: hw.task ? ("Task: " + hw.task) : "Homework assigned.",
+        badgeText: st,
+        badgeColor: color,
+        badgeBg: bg,
+        icon: "book-open",
+        accentColor: "#3b82f6"
+      });
+    });
+
+    // Class homework where no individual status was logged yet
+    classHwList.forEach(hw => {
+      if (seenHwIds.has(hw.id)) return;
+      const hwDateStr = (hw.date || "").split("T")[0];
+      const inRange = explicitDateAd ? (hwDateStr === explicitDateAd) : (hwDateStr >= sevenDaysAgoDate);
+      if (!inRange) return;
+
+      studentActivities.push({
+        type: "Homework",
+        date: hwDateStr,
+        timestamp: hw.created_at || (hwDateStr + "T14:00:00.000Z"),
+        title: "Homework: " + (hw.subject || "General"),
+        details: hw.task ? ("Task: " + hw.task) : "Homework assigned to class.",
+        badgeText: "ASSIGNED",
+        badgeColor: "#64748b",
+        badgeBg: "#f1f5f9",
+        icon: "book-open",
+        accentColor: "#3b82f6"
+      });
+    });
+
+    // 3. Teacher tracking activities referencing this student
+    if (studentObj) {
+      rawTeacherActs.forEach(ta => {
+        const det = ta.details || "";
+        const matchesStudent = det.includes(studentObj.name) || det.includes(v727);
+        if (!matchesStudent) return;
+        const taDateStr = (ta.created_at || "").split("T")[0];
+        if (explicitDateAd && taDateStr !== explicitDateAd) return;
+
+        let cleanDet = det;
+        if (cleanDet.includes(studentObj.name)) {
+          const m = cleanDet.match(new RegExp(studentObj.name + "\\s*:\\s*([\\w\\s]+)", "i"));
+          if (m) cleanDet = "Status: " + m[1].trim();
+        }
+
+        studentActivities.push({
+          type: "Teacher Action",
+          date: taDateStr,
+          timestamp: ta.created_at,
+          title: (ta.action || "Activity") + " by " + (ta.teacher_name || "Teacher"),
+          details: cleanDet,
+          badgeText: "Recorded",
+          badgeColor: "#8b5cf6",
+          badgeBg: "#f5f3ff",
+          icon: "user-check",
+          accentColor: "#8b5cf6"
+        });
+      });
+    }
+
+    // 4. Leave Applications
+    leaveList.forEach(la => {
+      const laDateStr = (la.created_at ? la.created_at.split("T")[0] : la.start_date) || "";
+      const inRange = explicitDateAd ? (laDateStr === explicitDateAd || la.start_date === explicitDateAd) : (laDateStr >= sevenDaysAgoDate || (la.created_at && la.created_at >= sevenDaysAgoIso));
+      if (!inRange) return;
+
+      let color = "#f59e0b";
+      let bg = "#fffbeb";
+      if (la.status === "Approved") {
+        color = "#10b981";
+        bg = "#ecfdf5";
+      } else if (la.status === "Rejected") {
+        color = "#ef4444";
+        bg = "#fef2f2";
+      }
+
+      studentActivities.push({
+        type: "Leave Application",
+        date: laDateStr,
+        timestamp: la.created_at || (la.start_date + "T08:00:00.000Z"),
+        title: "Leave Request (" + (la.start_date || "") + " to " + (la.end_date || "") + ")",
+        details: "Reason: " + (la.reason || "Not specified"),
+        badgeText: (la.status || "Pending").toUpperCase(),
+        badgeColor: color,
+        badgeBg: bg,
+        icon: "file-text",
+        accentColor: "#ec4899"
+      });
+    });
+
+    // 5. CAS formative evaluations
+    casList.forEach(cas => {
+      const casDateStr = (cas.created_at ? cas.created_at.split("T")[0] : cas.phase1_date) || "";
+      const inRange = explicitDateAd ? (casDateStr === explicitDateAd) : (casDateStr >= sevenDaysAgoDate || (cas.created_at && cas.created_at >= sevenDaysAgoIso));
+      if (!inRange) return;
+
+      studentActivities.push({
+        type: "CAS Evaluation",
+        date: casDateStr,
+        timestamp: cas.created_at || (casDateStr + "T12:00:00.000Z"),
+        title: "CAS Evaluation (" + (cas.term_id || "Formative") + ")",
+        details: "Rating: " + (cas.phase1_rating || "-") + " | Method: " + (cas.phase1_method || "Observation"),
+        badgeText: "EVALUATED",
+        badgeColor: "#06b6d4",
+        badgeBg: "#ecfeff",
+        icon: "award",
+        accentColor: "#06b6d4"
+      });
+    });
+
+    // 6. Fees
+    allFees.forEach(fee => {
+      const feeDateStr = (fee.date || (fee.created_at ? fee.created_at.split("T")[0] : "")) || "";
+      const inRange = explicitDateAd ? (feeDateStr === explicitDateAd) : (feeDateStr >= sevenDaysAgoDate || (fee.created_at && fee.created_at >= sevenDaysAgoIso));
+      if (!inRange) return;
+
+      const isPaid = (fee.paid_amount || 0) >= (fee.total_fee || fee.amount || 0) && (fee.total_fee || fee.amount || 0) > 0;
+      studentActivities.push({
+        type: "Fee Record",
+        date: feeDateStr,
+        timestamp: fee.created_at || (feeDateStr + "T10:00:00.000Z"),
+        title: "Fee: " + (fee.title || fee.fee_type || "Tuition / Dues"),
+        details: "Paid: Rs." + (fee.paid_amount || 0) + " / Total: Rs." + (fee.total_fee || fee.amount || 0),
+        badgeText: isPaid ? "PAID" : "DUE",
+        badgeColor: isPaid ? "#10b981" : "#ef4444",
+        badgeBg: isPaid ? "#ecfdf5" : "#fef2f2",
+        icon: "receipt",
+        accentColor: "#14b8a6"
+      });
+    });
+
+    // SORT ALL ACTIVITIES: LATEST AT FIRST, OLDEST AT LAST
+    studentActivities.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+    // 7-Day Stats
+    const sevenDayAttRecords = allAtt.filter(a => (a.date || "").split("T")[0] >= sevenDaysAgoDate);
+    const sevenDayPresentCount = sevenDayAttRecords.filter(a => a.status === "P" || a.status === "Present").length;
+    const sevenDayAttTotal = sevenDayAttRecords.length;
+    const sevenDayAttPct = sevenDayAttTotal > 0 ? Math.round((sevenDayPresentCount / sevenDayAttTotal) * 100) : 0;
+
+    const sevenDayHwDone = studentActivities.filter(a => a.type === "Homework" && a.badgeText === "DONE").length;
+    const sevenDayHwTotal = studentActivities.filter(a => a.type === "Homework").length;
+
+    // All-time attendance & financial stats for preserved summary
+    const totalAttCount = allAtt.length;
+    const totalPresentCount = allAtt.filter(a => a.status === "P" || a.status === "Present").length;
+    const allTimeAttPct = totalAttCount > 0 ? Math.round((totalPresentCount / totalAttCount) * 100) : 0;
+
+    let totalBilled = 0;
+    let totalPaid = 0;
+    allFees.forEach(f => {
+      totalBilled += f.total_fee || 0;
+      totalPaid += f.paid_amount || 0;
+    });
+    const financialDue = totalBilled - totalPaid;
+
+    // Student profile metadata
+    const studentName = studentObj ? studentObj.name : "Student";
+    const studentClass = studentObj ? studentObj.class : "";
+    const studentRoll = studentObj ? studentObj.roll : "";
+    const studentMobile = studentObj ? (studentObj.mobile || studentObj.parents || "") : "";
+
+    let html = `
+      <!-- Student Info Banner -->
+      <div class="card" style="margin-bottom:1rem; padding:1rem 1.25rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; background:linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border:1px solid #e2e8f0; border-radius:12px;">
+          <div style="display:flex; align-items:center; gap:0.75rem;">
+              <div style="width:42px; height:42px; border-radius:50%; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:1.1rem; flex-shrink:0;">
+                  ${escapeHtml(studentName.charAt(0).toUpperCase())}
+              </div>
+              <div>
+                  <div style="font-size:1.05rem; font-weight:800; color:var(--text-main);">${escapeHtml(studentName)}</div>
+                  <div style="font-size:0.78rem; color:var(--text-muted);">Class: <strong>${escapeHtml(studentClass)}</strong> | Roll: <strong>${escapeHtml(studentRoll)}</strong> ${studentMobile ? `| Contact: <strong>${escapeHtml(studentMobile)}</strong>` : ""}</div>
+              </div>
+          </div>
+          <span style="font-size:0.75rem; font-weight:700; padding:0.25rem 0.75rem; border-radius:999px; background:#e0e7ff; color:#4338ca;">
+              7-Day Activity View
+          </span>
+      </div>
+
+      <!-- 7-Day Stat Pills -->
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:0.75rem; margin-bottom:1.25rem;">
+          <div class="stat-pill" style="padding:0.75rem 1rem;">
+              <i data-lucide="calendar-check" style="width:20px;height:20px;color:#10b981;margin-right:0.35rem;"></i>
+              <div>
+                  <div class="num" style="font-size:1.15rem;">${sevenDayAttTotal > 0 ? `${sevenDayAttPct}%` : "N/A"}</div>
+                  <div class="lbl">${sevenDayPresentCount}/${sevenDayAttTotal} Days (7D)</div>
+              </div>
+          </div>
+          <div class="stat-pill" style="padding:0.75rem 1rem;">
+              <i data-lucide="book-open" style="width:20px;height:20px;color:#3b82f6;margin-right:0.35rem;"></i>
+              <div>
+                  <div class="num" style="font-size:1.15rem;">${sevenDayHwDone}/${sevenDayHwTotal}</div>
+                  <div class="lbl">HW Done (7D)</div>
+              </div>
+          </div>
+          <div class="stat-pill" style="padding:0.75rem 1rem;">
+              <i data-lucide="activity" style="width:20px;height:20px;color:#8b5cf6;margin-right:0.35rem;"></i>
+              <div>
+                  <div class="num" style="font-size:1.15rem;">${studentActivities.length}</div>
+                  <div class="lbl">Events (Last 7 Days)</div>
+              </div>
+          </div>
+      </div>
+
+      <!-- LAST 7 DAYS ACTIVITY DETAIL FEED (LATEST AT FIRST, OLDEST AT LAST) -->
+      <div class="card" style="margin-bottom:1.25rem; padding:1.25rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; padding-bottom:0.75rem; border-bottom:1px solid #f1f5f9;">
+              <div>
+                  <h3 style="margin:0; font-size:1rem; font-weight:800; color:var(--text-main); display:flex; align-items:center; gap:0.4rem;">
+                      <i data-lucide="history" style="width:18px;height:18px;color:var(--primary);"></i>
+                      Last 7 Days Activity Detail
+                  </h3>
+                  <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.2rem;">
+                      ${explicitDateAd ? `Filtered by ${formatDateLabel(explicitDateAd)}` : "All logged activities arranged latest at first and oldest at last"}
+                  </div>
+              </div>
+              <span style="font-size:0.72rem; color:var(--text-muted); background:#f8fafc; padding:0.25rem 0.6rem; border-radius:999px; border:1px solid #e2e8f0;">
+                  Latest to Oldest
+              </span>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:0.6rem;">
+    `;
+
+    if (studentActivities.length === 0) {
+      html += `
+        <div class="empty-state" style="padding:2rem 1rem;">
+            <i data-lucide="calendar-x" style="width:40px; height:40px; color:var(--text-muted); opacity:0.3; margin-bottom:0.5rem;"></i>
+            <p style="margin:0; font-weight:600; color:var(--text-muted);">No activity records found for this student in the last 7 days.</p>
+        </div>
+      `;
+    } else {
+      studentActivities.forEach(act => {
+        html += `
+          <div class="card" style="padding:0.85rem 1rem; border-left:4px solid ${act.accentColor}; background:#fff; border-radius:0.5rem; box-shadow:0 1px 3px rgba(0,0,0,0.03);">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;">
+                  <span style="display:inline-flex; align-items:center; gap:0.35rem; font-size:0.75rem; font-weight:700; color:${act.accentColor};">
+                      <i data-lucide="${act.icon}" style="width:14px; height:14px;"></i>
+                      ${act.type}
+                  </span>
+                  <div style="display:flex; align-items:center; gap:0.45rem;">
+                      <span style="font-size:0.72rem; color:var(--text-muted); background:#f8fafc; padding:0.15rem 0.45rem; border-radius:4px; border:1px solid #f1f5f9;">📅 ${formatDateLabel(act.date)}</span>
+                      <span style="font-size:0.7rem; color:var(--text-muted);">${timeAgo(act.timestamp)}</span>
+                  </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
+                  <div>
+                      <div style="font-size:0.88rem; font-weight:700; color:#1e293b; margin-bottom:0.15rem;">${escapeHtml(act.title)}</div>
+                      <div style="font-size:0.78rem; color:var(--text-muted); line-height:1.4;">${escapeHtml(act.details)}</div>
+                  </div>
+                  <span style="font-size:0.7rem; font-weight:800; padding:0.2rem 0.55rem; border-radius:999px; background:${act.badgeBg}; color:${act.badgeColor}; flex-shrink:0;">
+                      ${escapeHtml(act.badgeText)}
+                  </span>
+              </div>
+          </div>
+        `;
+      });
+    }
+
+    html += `
+          </div>
+      </div>
+
+      <!-- ALL-TIME OVERVIEW & ACADEMIC PERFORMANCE (PRESERVED) -->
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:1rem;">
+          <div class="card" style="padding:1rem; border-left:4px solid var(--primary);">
+              <div style="font-size:0.7rem; color:var(--text-muted); font-weight:700; text-transform:uppercase;">All-Time Attendance</div>
+              <div style="font-size:1.5rem; font-weight:800;">${allTimeAttPct}%</div>
+              <div style="font-size:0.75rem; color:var(--text-muted);">${totalPresentCount}/${totalAttCount} Total Days Present</div>
+          </div>
+          <div class="card" style="padding:1rem; border-left:4px solid ${financialDue > 0 ? "var(--error)" : "var(--success)"};">
+              <div style="font-size:0.7rem; color:var(--text-muted); font-weight:700; text-transform:uppercase;">Financial Due</div>
+              <div style="font-size:1.5rem; font-weight:800; color:${financialDue > 0 ? "var(--error)" : "var(--success)"}">Rs.${financialDue}</div>
+              <div style="font-size:0.75rem; color:var(--text-muted);">Total Paid: Rs.${totalPaid}</div>
+          </div>
+      </div>
+
+      <div class="card">
+          <div style="padding:1rem; font-weight:700; border-bottom:1px solid #f1f5f9;">Academic Performance (Marks)</div>
+          <div style="padding:1rem;">
+              ${allMarks.length === 0 ? "<p style=\"font-size:0.85rem; color:var(--text-muted);\">No marks recorded yet.</p>" : `
+                  <div style="max-height:200px; overflow-y:auto;">
+                      <table style="width:100%; font-size:0.85rem; border-collapse:collapse;">
+                          <thead style="text-align:left; color:var(--text-muted); border-bottom:1px solid #f1f5f9;">
+                              <tr><th style="padding:0.5rem 0;">Subject</th><th>Term</th><th style="text-align:center;">Mark</th><th style="text-align:right;">Grade</th></tr>
+                          </thead>
+                          <tbody>
+                              ${allMarks.map(m => {
+                                const isMid = m.term && m.term.toLowerCase().includes("mid");
+                                const full = isMid ? 50 : 100;
+                                const val = isMid ? m.value * 2 : m.value;
+                                const grade = val >= 90 ? "A+" : val >= 80 ? "A" : val >= 70 ? "B+" : val >= 60 ? "B" : val >= 50 ? "C+" : val >= 40 ? "C" : val >= 35 ? "D" : "NG";
+                                const col = val >= 80 ? "#10b981" : val >= 60 ? "#2563eb" : val >= 40 ? "#d97706" : "#dc2626";
+                                return `
+                                  <tr style="border-bottom:1px solid #f8fafc;">
+                                      <td style="padding:0.5rem 0; font-weight:600;">${escapeHtml(m.subject)}</td>
+                                      <td>${escapeHtml(m.term)}</td>
+                                      <td style="font-weight:700; color:var(--text-main); text-align:center;">${m.value}/${full}</td>
+                                      <td style="font-weight:800; color:${col}; text-align:right;">${grade}</td>
+                                  </tr>
+                                `;
+                              }).join("")}
+                          </tbody>
+                      </table>
+                  </div>
+              `}
+          </div>
+      </div>
+    `;
+
+    v729.innerHTML = html;
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+  } catch (err) {
+    console.error("Trace Error:", err);
+    v729.innerHTML = "<div class=\"empty-state\"><p>Error loading student trace: " + err.message + "</p></div>";
   }
 };
 let allAdminNotices = [];
@@ -3601,6 +4504,17 @@ window.openAddNoticeModal = function () {
       if (v781) {
         throw v781;
       }
+      try {
+        await v1.from("notifications").insert({
+          title: v779,
+          body: v780,
+          type: "notice",
+          target_type: "school",
+          target_value: "all"
+        });
+      } catch (notifErr) {
+        console.warn("Notice broadcast error:", notifErr);
+      }
       toast("Notice published successfully!");
       window.closeModal();
       window.loadAdminNotices();
@@ -3734,17 +4648,52 @@ window.sendMessage = async function () {
   }
   try {
     toast("Sending message…", 3000);
-    const {
-      error: v815
-    } = await v1.from("messages").insert({
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v811 || "").trim());
+    let { error: v815 } = await v1.from("messages").insert({
       sender_id: window.currentUser?.id || null,
       target_type: currentMsgTarget,
-      target_value: v811,
+      target_value: v811 || null,
+      recipient_id: v811 || null,
       subject: v809,
       body: v810
     });
+    if (v815 && (v815.code === "22P02" || String(v815.message).includes("uuid"))) {
+      const fallbackRes = await v1.from("messages").insert({
+        sender_id: window.currentUser?.id || null,
+        target_type: currentMsgTarget,
+        target_value: isUuid ? v811 : null,
+        recipient_id: v811 || null,
+        subject: v809,
+        body: v810
+      });
+      v815 = fallbackRes.error;
+    }
     if (v815) {
       throw v815;
+    }
+    try {
+      let { error: notifErr } = await v1.from("notifications").insert({
+        title: v809,
+        body: v810,
+        type: "message",
+        target_type: currentMsgTarget,
+        target_value: v811 || "all"
+      });
+      if (notifErr && (notifErr.code === "22P02" || String(notifErr.message).includes("uuid"))) {
+        const fbNotif = await v1.from("notifications").insert({
+          title: v809,
+          body: v810,
+          type: "message",
+          target_type: currentMsgTarget,
+          target_value: isUuid ? v811 : null
+        });
+        notifErr = fbNotif.error;
+      }
+      if (notifErr) {
+        console.warn("Message notification broadcast warning:", notifErr);
+      }
+    } catch (msgNotifErr) {
+      console.warn("Message notification broadcast error:", msgNotifErr);
     }
     toast("Message sent successfully!");
     document.getElementById("msg-subject").value = "";
@@ -3786,23 +4735,29 @@ window.loadSentMessages = async function () {
       individual: "Student"
     };
     v817.innerHTML = v818.map(v822 => {
-      const v823 = new Date(v822.created_at);
+      const safeCreatedAt = String(v822.created_at || "");
+      const v823 = safeCreatedAt ? new Date(safeCreatedAt) : new Date();
       const v824 = v823.toLocaleTimeString("en-US", {
         hour: "2-digit",
         minute: "2-digit"
       });
-      const v825 = formatDateLabel(v822.created_at.split("T")[0]) + " " + v824;
-      const v826 = v820[v822.target_type] || "📨";
-      const v827 = v821[v822.target_type] || v822.target_type;
-      const v828 = v822.target_type === "individual" ? (() => {
-        const v829 = allStudents.find(v830 => v830.id === v822.target_value);
+      const datePart = safeCreatedAt.includes("T") ? safeCreatedAt.split("T")[0] : safeCreatedAt;
+      const v825 = (datePart ? formatDateLabel(datePart) : "") + " " + v824;
+      const safeTargetType = v822.target_type || "school";
+      const v826 = v820[safeTargetType] || "📨";
+      const v827 = v821[safeTargetType] || safeTargetType;
+      const v828 = safeTargetType === "individual" ? (() => {
+        const targetId = v822.target_value || v822.recipient_id;
+        const v829 = allStudents.find(v830 => String(v830.id) === String(targetId));
         if (v829) {
           return v829.name;
         } else {
-          return v822.target_value;
+          return targetId || "Student";
         }
-      })() : v822.target_value || "All";
-      return "\n                <div class=\"card\" style=\"padding:0.85rem 1rem; margin-bottom:0.5rem;\">\n                    <div style=\"display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;\">\n                        <div style=\"flex:1;\">\n                            <div style=\"font-weight:700;font-size:0.88rem;color:var(--text-main);margin-bottom:0.2rem;\">" + escapeHtml(v822.subject) + "</div>\n                            <div style=\"font-size:0.78rem;color:var(--text-muted);line-height:1.4;\">" + escapeHtml(v822.body.length > 120 ? v822.body.slice(0, 120) + "…" : v822.body) + "</div>\n                            <div style=\"font-size:0.68rem;color:var(--text-muted);margin-top:0.4rem;\">📅 " + v825 + "</div>\n                        </div>\n                        <div style=\"flex-shrink:0;text-align:right; display:flex; flex-direction:column; align-items:flex-end;\">\n                            <div style=\"font-size:0.68rem;font-weight:700;background:var(--primary-light);color:var(--primary);padding:0.2rem 0.5rem;border-radius:999px;\">" + v826 + " " + v827 + "</div>\n                            <div style=\"font-size:0.7rem;color:var(--text-muted);margin-top:0.3rem;\">" + escapeHtml(v828) + "</div>\n                            <button class=\"btn btn-ghost\" onclick=\"window.deleteMessage('" + v822.id + "')\" style=\"padding:0.25rem; margin-top:0.5rem; color:var(--error); height:28px; width:28px;\">\n                                <i data-lucide=\"trash-2\" style=\"width:14px; height:14px;\"></i>\n                            </button>\n                        </div>\n                    </div>\n                </div>\n            ";
+      })() : (v822.target_value || v822.recipient_id || "All");
+      const safeSubject = String(v822.subject || v822.title || "Message");
+      const safeBody = String(v822.body || v822.message || v822.content || "");
+      return "\n                <div class=\"card\" style=\"padding:0.85rem 1rem; margin-bottom:0.5rem;\">\n                    <div style=\"display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;\">\n                        <div style=\"flex:1;\">\n                            <div style=\"font-weight:700;font-size:0.88rem;color:var(--text-main);margin-bottom:0.2rem;\">" + escapeHtml(safeSubject) + "</div>\n                            <div style=\"font-size:0.78rem;color:var(--text-muted);line-height:1.4;\">" + escapeHtml(safeBody.length > 120 ? safeBody.slice(0, 120) + "…" : safeBody) + "</div>\n                            <div style=\"font-size:0.68rem;color:var(--text-muted);margin-top:0.4rem;\">📅 " + v825 + "</div>\n                        </div>\n                        <div style=\"flex-shrink:0;text-align:right; display:flex; flex-direction:column; align-items:flex-end;\">\n                            <div style=\"font-size:0.68rem;font-weight:700;background:var(--primary-light);color:var(--primary);padding:0.2rem 0.5rem;border-radius:999px;\">" + v826 + " " + v827 + "</div>\n                            <div style=\"font-size:0.7rem;color:var(--text-muted);margin-top:0.3rem;\">" + escapeHtml(v828) + "</div>\n                            <button class=\"btn btn-ghost\" onclick=\"window.deleteMessage('" + v822.id + "')\" style=\"padding:0.25rem; margin-top:0.5rem; color:var(--error); height:28px; width:28px;\">\n                                <i data-lucide=\"trash-2\" style=\"width:14px; height:14px;\"></i>\n                            </button>\n                        </div>\n                    </div>\n                </div>\n            ";
     }).join("");
     lucide.createIcons();
   } catch (v831) {
@@ -3868,14 +4823,16 @@ window.renderLeaveApps = function () {
   if (!v843) {
     return;
   }
-  if (adminLeaveApplications.length === 0) {
-    v843.innerHTML = "\n            <div class=\"empty-state\" style=\"text-align:center;padding:3rem;\">\n                <i data-lucide=\"file-check-2\" style=\"opacity:0.3; width:48px; height:48px; margin-bottom:1rem; color:var(--text-muted)\"></i>\n                <p style=\"color:var(--text-muted)\">No leave applications received yet.</p>\n            </div>";
+  const statusFilter = document.getElementById("admin-leave-status-filter")?.value || "ALL";
+  const filteredApps = statusFilter === "ALL" ? adminLeaveApplications : adminLeaveApplications.filter(a => String(a.status || "").toLowerCase() === statusFilter.toLowerCase());
+  if (filteredApps.length === 0) {
+    v843.innerHTML = "\n            <div class=\"empty-state\" style=\"text-align:center;padding:3rem;\">\n                <i data-lucide=\"file-check-2\" style=\"opacity:0.3; width:48px; height:48px; margin-bottom:1rem; color:var(--text-muted)\"></i>\n                <p style=\"color:var(--text-muted)\">No " + (statusFilter === "ALL" ? "" : escapeHtml(statusFilter.toLowerCase()) + " ") + "leave applications found.</p>\n            </div>";
     if (window.lucide) {
       lucide.createIcons();
     }
     return;
   }
-  v843.innerHTML = adminLeaveApplications.map(v844 => {
+  v843.innerHTML = filteredApps.map(v844 => {
     const v845 = v844.status === "Approved" ? "#10b981" : v844.status === "Rejected" ? "#ef4444" : "#f59e0b";
     const v846 = v844.status === "Pending";
     return "\n            <div class=\"card\" style=\"padding:1.25rem; margin-bottom:1rem; border-left: 4px solid " + v845 + "\">\n                <div style=\"display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.75rem;\">\n                    <div>\n                        <h3 style=\"font-size:1rem; margin-bottom:0.2rem;\">" + escapeHtml(v844.studentName) + "</h3>\n                        <p style=\"font-size:0.75rem; color:var(--text-muted); font-weight:700;\">Roll " + v844.studentRoll + " &bull; " + v844.studentClass + "</p>\n                    </div>\n                    <span style=\"background:" + v845 + "22; color:" + v845 + "; padding:0.25rem 0.6rem; border-radius:1rem; font-size:0.7rem; font-weight:800; text-transform:uppercase;\">" + v844.status + "</span>\n                </div>\n                \n                <div style=\"background:#f8fafc; padding:0.75rem; border-radius:0.5rem; margin-bottom:1rem;\">\n                    <p style=\"font-size:0.85rem; font-weight:700; margin-bottom:0.25rem;\">\n                        <i data-lucide=\"calendar\" style=\"width:12px; height:12px; vertical-align:middle; margin-right:4px;\"></i>\n                        " + formatDateLabel(v844.start_date) + " to " + formatDateLabel(v844.end_date) + "\n                    </p>\n                    <p style=\"font-size:0.85rem; line-height:1.4; color:var(--text-main);\">" + escapeHtml(v844.reason) + "</p>\n                </div>\n\n                <div style=\"display:flex; justify-content:space-between; align-items:center;\">\n                    <span style=\"font-size:0.7rem; color:var(--text-muted);\">Submitted: " + formatDateLabel(v844.created_at.split("T")[0]) + "</span>\n                    <div style=\"display:flex; gap:0.5rem;\">\n                    " + (v846 ? "\n                        <button class=\"btn btn-secondary btn-sm\" style=\"color:#10b981; background:#dcfce7; border:none; padding:0.4rem 0.75rem;\" onclick=\"window.updateLeaveStatus('" + v844.id + "', 'Approved')\">Approve</button>\n                        <button class=\"btn btn-secondary btn-sm\" style=\"color:#ef4444; background:#fee2e2; border:none; padding:0.4rem 0.75rem;\" onclick=\"window.updateLeaveStatus('" + v844.id + "', 'Rejected')\">Reject</button>\n                    " : "") + "\n                        <button class=\"btn btn-secondary btn-sm\" style=\"color:#94a3b8; background:#f1f5f9; border:none; padding:0.4rem 0.6rem;\" onclick=\"window.deleteLeaveApp('" + v844.id + "')\" title=\"Delete\"><i data-lucide=\"trash-2\" style=\"width:14px;height:14px\"></i></button>\n                    </div>\n                </div>\n            </div>\n        ";
@@ -4420,8 +5377,8 @@ window.savePortfolioLog = async function (v968, v969, v970, v971, v972) {
     toast("Failed to save portfolio rating: " + (v977.message || v977));
   }
 };
-window.loadEduScoreSync = async function () {
-    const btn = event?.currentTarget;
+window.loadEduScoreSync = async function (ev) {
+    const btn = ev?.currentTarget || document.getElementById('eduscore-sync-btn');
     if (btn) btn.innerHTML = '<i data-lucide="loader" class="spin"></i> Syncing...';
     try {
         if (typeof loadStudents === 'function') await loadStudents(true);
@@ -4429,32 +5386,16 @@ window.loadEduScoreSync = async function () {
         if (!frame || !frame.contentWindow || !frame.contentWindow.extractEMISData || !frame.contentWindow.injectEMISData) {
             throw new Error('EduScore frame not fully loaded.');
         }
-        const existingEduData = await frame.contentWindow.extractEMISData();
-        const mappedData = {
-            schoolName: existingEduData?.schoolName || 'Holy Garden English Secondary School',
-            schoolAddress: existingEduData?.schoolAddress || 'Byasi, Bhaktapur-2',
-            schoolPhone: existingEduData?.schoolPhone || '01-4822769',
-            schoolEmail: existingEduData?.schoolEmail || 'holygarden@example.com',
-            classes: existingEduData?.classes || [],
-            subjects: existingEduData?.subjects || [],
-            students: allStudents,
-            exams: existingEduData?.exams || [],
-            grades: existingEduData?.grades || [],
-            settings: existingEduData?.settings || {}
-        };
-        // Fix: injectEMISData expects 4 positional args (students, exams, subjects, marks)
-        await frame.contentWindow.injectEMISData(
-            mappedData.students,
-            mappedData.exams,
-            mappedData.subjects,
-            mappedData.marks || []
-        );
-        toast('Student roster pulled and synced successfully!', 3000);
+        if (window.supabase) frame.contentWindow.supabase = window.supabase;
+        const formattedSubs = (allSubjects || []).map(s => typeof s === "string" ? { id: s, name: s } : s).filter(s => s && s.class && s.name);
+        const profileData = { name: "HOLY GARDEN ENGLISH SECONDARY SCHOOL", address: "Byasi, Bhaktapur-2, Nepal", estd: "1992", slogan: "Education is the bulwark of the nation", headTeacher: "Shree Krishna Suwal" };
+        await frame.contentWindow.injectEMISData(allStudents || [], [], formattedSubs, [], profileData);
+        toast(`Synced ${(allStudents || []).length} students into EduScore!`, 3000);
     } catch (err) {
         console.error('loadEduScoreSync error', err);
         toast('Sync failed: ' + err.message, 5000);
     } finally {
-        if (btn) btn.innerHTML = 'Pull Student Roster';
+        if (btn) btn.innerHTML = '<i data-lucide="refresh-cw" style="width:14px; height:14px; margin-right:4px;"></i> Sync Roster';
         if (window.lucide) lucide.createIcons();
     }
 };
@@ -4477,7 +5418,7 @@ window.renderAdminLessonPlans = async function() {
     listDiv.innerHTML = '<div style="text-align:center; padding:2rem;"><div class="spinner" style="margin:0 auto"></div><p style="color:var(--text-muted);margin-top:0.5rem;">Loading Lesson Plans...</p></div>';
     
     try {
-        let query = window.supabase.from('lesson_plans').select('*').eq('is_hidden', false).order('date', { ascending: false }).limit(50);
+        let query = window.supabase.from('lesson_plans').select('*').or('is_hidden.is.null,is_hidden.eq.false').order('date', { ascending: false }).limit(50);
         if (filterClass) {
             query = query.eq('class_name', filterClass);
         }
@@ -4570,4 +5511,1293 @@ window.deleteAdminLessonPlan = async function(id) {
         console.error("Failed to delete lesson plan:", e);
         if (window.toast) window.toast('Failed to delete lesson plan');
     }
+};
+
+// ====================================================================
+// ADMIN EXTRA CLASSES & FRIDAY/SATURDAY TESTS MANAGEMENT
+// ====================================================================
+
+let allExtraClassAssignments = [];
+let allExtraClassTests = [];
+
+window.loadAdminExtraClassesData = async function() {
+    try {
+        // Populate Class Filters
+        const ecClassFilter = document.getElementById("admin-ec-class-filter");
+        const etClassFilter = document.getElementById("admin-et-class-filter");
+        const ecTeacherFilter = document.getElementById("admin-ec-teacher-filter");
+
+        if (etClassFilter && etClassFilter.options.length <= 1) {
+            CLASS_OPTIONS.forEach(c => {
+                const opt2 = document.createElement("option");
+                opt2.value = c;
+                opt2.textContent = c;
+                etClassFilter.appendChild(opt2);
+            });
+        }
+
+        if (ecClassFilter && ecClassFilter.options.length <= 1) {
+            CLASS_OPTIONS.forEach(c => {
+                const opt1 = document.createElement("option");
+                opt1.value = c;
+                opt1.textContent = c;
+                ecClassFilter.appendChild(opt1);
+            });
+        }
+
+        if (ecTeacherFilter && ecTeacherFilter.options.length <= 1 && allTeachers && allTeachers.length > 0) {
+            allTeachers.forEach(t => {
+                const opt = document.createElement("option");
+                opt.value = t.id;
+                opt.textContent = t.full_name || "Teacher";
+                ecTeacherFilter.appendChild(opt);
+            });
+        }
+
+        // 1. Load Assignments
+        try {
+            const { data, error } = await v1.from("extra_class_assignments").select("*").order("created_at", { ascending: false });
+            if (!error && data) {
+                allExtraClassAssignments = data;
+                localStorage.setItem("cache_extra_class_assignments", JSON.stringify(data));
+            } else {
+                const cached = localStorage.getItem("cache_extra_class_assignments");
+                allExtraClassAssignments = cached ? JSON.parse(cached) : [];
+            }
+        } catch (e) {
+            const cached = localStorage.getItem("cache_extra_class_assignments");
+            allExtraClassAssignments = cached ? JSON.parse(cached) : [];
+        }
+
+        // 2. Load Friday / Saturday Tests
+        try {
+            const { data, error } = await v1.from("extra_class_tests").select("*").order("date", { ascending: false });
+            if (!error && data) {
+                allExtraClassTests = data;
+                localStorage.setItem("cache_extra_class_tests", JSON.stringify(data));
+            } else {
+                const cached = localStorage.getItem("cache_extra_class_tests");
+                allExtraClassTests = cached ? JSON.parse(cached) : [];
+            }
+        } catch (e) {
+            const cached = localStorage.getItem("cache_extra_class_tests");
+            allExtraClassTests = cached ? JSON.parse(cached) : [];
+        }
+
+        window.renderAdminExtraClassesList();
+        window.renderAdminExtraTestsList();
+    } catch (err) {
+        console.error("Error loading extra classes data:", err);
+    }
+};
+
+window.renderAdminExtraClassesList = function() {
+    const listEl = document.getElementById("admin-extra-classes-list");
+    if (!listEl) return;
+
+    const classFilter = document.getElementById("admin-ec-class-filter")?.value || "All";
+    const teacherFilter = document.getElementById("admin-ec-teacher-filter")?.value || "All";
+
+    let filtered = allExtraClassAssignments || [];
+    if (classFilter !== "All") {
+        filtered = filtered.filter(a => a.class === classFilter);
+    }
+    if (teacherFilter !== "All") {
+        filtered = filtered.filter(a => a.teacher_id === teacherFilter);
+    }
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `
+            <div style="grid-column: 1/-1; text-align:center; padding:3rem 1rem; background:white; border-radius:16px; border:1px dashed #cbd5e1;">
+                <i data-lucide="clock-alert" style="width:48px; height:48px; color:#cbd5e1; margin-bottom:0.75rem;"></i>
+                <h3 style="font-size:1.1rem; color:#475569; margin-bottom:0.35rem;">No Extra Classes Assigned Yet</h3>
+                <p style="font-size:0.85rem; color:#94a3b8; max-width:400px; margin:0 auto 1.25rem;">Schedule an extra class to assign a teacher, set cohort students, and track arrival lateness.</p>
+                <button class="btn btn-primary btn-sm" onclick="window.openAssignExtraClassModal()">
+                    <i data-lucide="plus" style="width:14px; height:14px; margin-right:4px;"></i> Assign Extra Class Teacher Now
+                </button>
+            </div>
+        `;
+        if (window.lucide) window.lucide.createIcons();
+        return;
+    }
+
+    listEl.innerHTML = `
+        <div style="grid-column:1/-1; display:flex; justify-content:flex-end; margin-bottom:0.25rem;">
+            <button class="btn btn-sm btn-secondary" onclick="window.openExtraClassAnalyticsModal('${escapeHtml(classFilter)}')" style="display:inline-flex; align-items:center; gap:0.4rem; font-weight:700;">
+                <i data-lucide="bar-chart-2" style="width:15px; height:15px;"></i> Attendance Analytics & Defaulters
+            </button>
+        </div>
+    ` + filtered.map(a => {
+        const teacher = (allTeachers || []).find(t => t.id === a.teacher_id);
+        const teacherName = teacher?.full_name || "Assigned Teacher";
+        const studentCount = (a.student_ids && Array.isArray(a.student_ids) && a.student_ids.length > 0)
+            ? `${a.student_ids.length} Selected Students`
+            : "Entire Class";
+
+        return `
+            <div class="card" style="padding:1.25rem; border-radius:16px; border:1px solid #e2e8f0; position:relative; display:flex; flex-direction:column; justify-content:space-between; gap:1rem;">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.5rem;">
+                        <span class="badge" style="background:#fef3c7; color:#b45309; font-weight:700; font-size:0.75rem;">${escapeHtml(a.class)}</span>
+                        <div style="display:flex; gap:0.25rem;">
+                            <button class="btn btn-icon btn-sm" title="Edit Assignment" onclick="window.openAssignExtraClassModal('${a.id}')" style="width:28px; height:28px; padding:0; color:#475569;">
+                                <i data-lucide="edit-2" style="width:14px; height:14px;"></i>
+                            </button>
+                            <button class="btn btn-icon btn-sm" title="Delete" onclick="window.deleteExtraClassAssignment('${a.id}')" style="width:28px; height:28px; padding:0; color:#ef4444;">
+                                <i data-lucide="trash-2" style="width:14px; height:14px;"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <h3 style="font-size:1.1rem; font-weight:800; color:var(--primary); margin:0 0 0.35rem 0;">${escapeHtml(a.subject)}</h3>
+                    <div style="font-size:0.85rem; color:#475569; display:flex; align-items:center; gap:0.4rem; margin-bottom:0.25rem;">
+                        <i data-lucide="clock" style="width:14px; height:14px; color:#d97706;"></i>
+                        <strong>${escapeHtml(a.start_time || "06:30 AM")} – ${escapeHtml(a.end_time || "07:45 AM")}</strong>
+                    </div>
+                    <div style="font-size:0.85rem; color:#475569; display:flex; align-items:center; gap:0.4rem; margin-bottom:0.5rem;">
+                        <i data-lucide="user-check" style="width:14px; height:14px; color:#10b981;"></i>
+                        <span>${escapeHtml(teacherName)}</span>
+                    </div>
+                </div>
+
+                <div style="border-top:1px solid #f1f5f9; padding-top:0.65rem; display:flex; justify-content:space-between; align-items:center; font-size:0.78rem;">
+                    <span style="color:#64748b;"><i data-lucide="users" style="width:12px; height:12px; margin-right:3px;"></i>${escapeHtml(studentCount)}</span>
+                    <span style="color:#16a34a; font-weight:700;">● Active</span>
+                </div>
+            </div>
+        `;
+    }).join("");
+
+    if (window.lucide) window.lucide.createIcons();
+};
+
+window.renderAdminExtraTestsList = function() {
+    const listEl = document.getElementById("admin-extra-tests-list");
+    if (!listEl) return;
+
+    const classFilter = document.getElementById("admin-et-class-filter")?.value || "All";
+    const typeFilter = document.getElementById("admin-et-type-filter")?.value || "All";
+
+    let filtered = allExtraClassTests || [];
+    if (classFilter !== "All") {
+        filtered = filtered.filter(t => t.class === classFilter);
+    }
+    if (typeFilter !== "All") {
+        filtered = filtered.filter(t => t.test_type === typeFilter);
+    }
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `
+            <div style="grid-column: 1/-1; text-align:center; padding:3rem 1rem; background:white; border-radius:16px; border:1px dashed #cbd5e1;">
+                <i data-lucide="file-question" style="width:48px; height:48px; color:#cbd5e1; margin-bottom:0.75rem;"></i>
+                <h3 style="font-size:1.1rem; color:#475569; margin-bottom:0.35rem;">No Friday or Saturday Tests Scheduled</h3>
+                <p style="font-size:0.85rem; color:#94a3b8; max-width:400px; margin:0 auto 1.25rem;">Schedule a weekly test to set full marks, pass marks, and assign an evaluator teacher.</p>
+                <button class="btn btn-primary btn-sm" onclick="window.openScheduleTestModal()">
+                    <i data-lucide="plus" style="width:14px; height:14px; margin-right:4px;"></i> Schedule Weekly Test Now
+                </button>
+            </div>
+        `;
+        if (window.lucide) window.lucide.createIcons();
+        return;
+    }
+
+    listEl.innerHTML = filtered.map(t => {
+        const teacher = (allTeachers || []).find(teach => teach.id === t.teacher_id);
+        const teacherName = teacher?.full_name || "Assigned Teacher";
+        const isFriday = String(t.test_type || "").includes("Friday");
+
+        return `
+            <div class="card" style="padding:1.25rem; border-radius:16px; border:1px solid #e2e8f0; position:relative; display:flex; flex-direction:column; justify-content:space-between; gap:1rem;">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.5rem;">
+                        <span class="badge" style="background:${isFriday ? '#dbeafe' : '#f3e8ff'}; color:${isFriday ? '#1d4ed8' : '#7e22ce'}; font-weight:800; font-size:0.75rem;">
+                            ${escapeHtml(t.test_type || "Weekly Test")}
+                        </span>
+                        <div style="display:flex; gap:0.25rem;">
+                            <button class="btn btn-icon btn-sm" title="Edit" onclick="window.openScheduleTestModal('${t.id}')" style="width:28px; height:28px; padding:0; color:#475569;">
+                                <i data-lucide="edit-2" style="width:14px; height:14px;"></i>
+                            </button>
+                            <button class="btn btn-icon btn-sm" title="Delete" onclick="window.deleteExtraClassTest('${t.id}')" style="width:28px; height:28px; padding:0; color:#ef4444;">
+                                <i data-lucide="trash-2" style="width:14px; height:14px;"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <h3 style="font-size:1.1rem; font-weight:800; color:var(--primary); margin:0 0 0.25rem 0;">${escapeHtml(t.subject)}</h3>
+                    <p style="font-size:0.85rem; font-weight:600; color:#334155; margin:0 0 0.5rem 0;">${escapeHtml(t.title || "Weekly Assessment")}</p>
+                    
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; background:#f8fafc; padding:0.65rem; border-radius:10px; font-size:0.8rem; margin-bottom:0.5rem;">
+                        <div>
+                            <span style="color:#64748b;">Full Marks:</span> <strong style="color:#0f172a;">${t.full_marks || 25}</strong>
+                        </div>
+                        <div>
+                            <span style="color:#64748b;">Pass Marks:</span> <strong style="color:#16a34a;">${t.pass_marks || 10}</strong>
+                        </div>
+                        <div style="grid-column: 1/-1;">
+                            <span style="color:#64748b;">Class:</span> <strong>${escapeHtml(t.class)}</strong>
+                            <span style="color:#64748b; margin-left:0.5rem;">Date:</span> <strong>${escapeHtml(t.date_bs || t.date || "")}</strong>
+                        </div>
+                    </div>
+
+                    <div style="font-size:0.82rem; color:#475569; display:flex; align-items:center; gap:0.4rem;">
+                        <i data-lucide="award" style="width:14px; height:14px; color:#6366f1;"></i>
+                        <span>Evaluator: <strong>${escapeHtml(teacherName)}</strong></span>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join("");
+
+    if (window.lucide) window.lucide.createIcons();
+};
+
+window.openAssignExtraClassModal = function(assignmentId = null) {
+    const existing = assignmentId ? (allExtraClassAssignments || []).find(a => a.id === assignmentId) : null;
+    const baseSubjects = (allSubjects && allSubjects.length > 0) ? allSubjects : DEFAULT_SUBJECTS;
+
+    const classOpts = CLASS_OPTIONS.map(c => `
+        <option value="${c}" ${existing?.class === c ? 'selected' : ''}>${c}</option>
+    `).join("");
+
+    const teacherOpts = (allTeachers || []).map(t => `
+        <option value="${t.id}" ${existing?.teacher_id === t.id ? 'selected' : ''}>${escapeHtml(t.full_name || "Teacher")}</option>
+    `).join("");
+
+    const subjectOpts = baseSubjects.map(s => `
+        <option value="${s}" ${existing?.subject === s ? 'selected' : ''}>${escapeHtml(s)}</option>
+    `).join("");
+
+    openModal(`
+        <div style="padding:0.5rem 0.25rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem;">
+                <div>
+                    <h3 style="font-size:1.2rem; font-weight:800; color:var(--primary); margin:0;">
+                        ${existing ? 'Edit Extra Class Assignment' : 'Assign Extra Class Teacher'}
+                    </h3>
+                    <p style="font-size:0.8rem; color:var(--text-muted); margin:0.2rem 0 0 0;">
+                        Assign teacher to extra class with scheduled timings and student cohort.
+                    </p>
+                </div>
+            </div>
+
+            <form id="form-assign-extra-class" onsubmit="window.saveExtraClassAssignment(event, '${assignmentId || ''}')">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:0.75rem;">
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Target Class</label>
+                        <select id="ec-modal-class" class="form-input" required onchange="window.updateModalCohortStudents()">
+                            ${classOpts}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Subject</label>
+                        <select id="ec-modal-subject" class="form-input" required>
+                            ${subjectOpts}
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:0.75rem;">
+                    <label class="form-label" style="font-weight:700; font-size:0.82rem;">Assigned Extra Class Teacher</label>
+                    <select id="ec-modal-teacher" class="form-input" required>
+                        <option value="">-- Choose Teacher --</option>
+                        ${teacherOpts}
+                    </select>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:0.75rem;">
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Scheduled Start Time</label>
+                        <input type="text" id="ec-modal-start-time" class="form-input" value="${existing?.start_time || '06:30 AM'}" placeholder="06:30 AM" required>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Scheduled End Time</label>
+                        <input type="text" id="ec-modal-end-time" class="form-input" value="${existing?.end_time || '07:45 AM'}" placeholder="07:45 AM" required>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:1.25rem;">
+                    <label class="form-label" style="font-weight:700; font-size:0.82rem;">Enrolled Student Cohort</label>
+                    <div style="display:flex; gap:1.25rem; font-size:0.85rem; margin-bottom:0.5rem;">
+                        <label style="display:flex; align-items:center; gap:0.35rem; cursor:pointer;">
+                            <input type="radio" name="ec-cohort-type" value="all" ${(!existing?.student_ids || existing.student_ids.length === 0) ? 'checked' : ''} onchange="window.toggleCohortStudentList(false)">
+                            <strong>Entire Class</strong>
+                        </label>
+                        <label style="display:flex; align-items:center; gap:0.35rem; cursor:pointer;">
+                            <input type="radio" name="ec-cohort-type" value="specific" ${(existing?.student_ids && existing.student_ids.length > 0) ? 'checked' : ''} onchange="window.toggleCohortStudentList(true)">
+                            <strong>Specific Students Only</strong>
+                        </label>
+                    </div>
+                    <div id="ec-modal-students-wrap" style="display:${(existing?.student_ids && existing.student_ids.length > 0) ? 'block' : 'none'}; max-height:160px; overflow-y:auto; border:1px solid #e2e8f0; border-radius:10px; padding:0.65rem; background:#f8fafc;">
+                        <!-- Student checkboxes loaded dynamically -->
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:0.5rem;">
+                    <button type="button" class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Assignment ✓</button>
+                </div>
+            </form>
+        </div>
+    `);
+
+    window.updateModalCohortStudents(existing?.student_ids || []);
+};
+
+window.toggleCohortStudentList = function(show) {
+    const wrap = document.getElementById("ec-modal-students-wrap");
+    if (wrap) wrap.style.display = show ? "block" : "none";
+};
+
+window.updateModalCohortStudents = function(preSelected = []) {
+    const wrap = document.getElementById("ec-modal-students-wrap");
+    const classVal = document.getElementById("ec-modal-class")?.value;
+    if (!wrap || !classVal) return;
+
+    const classStudents = (allStudents || []).filter(s => s.class === classVal);
+    if (classStudents.length === 0) {
+        wrap.innerHTML = `<div style="font-size:0.8rem; color:#94a3b8; text-align:center;">No students found in ${classVal}</div>`;
+        return;
+    }
+
+    wrap.innerHTML = classStudents.map(s => {
+        const isChecked = preSelected.includes(s.id);
+        return `
+            <label style="display:flex; align-items:center; gap:0.5rem; font-size:0.82rem; padding:0.25rem 0; cursor:pointer;">
+                <input type="checkbox" class="ec-student-chk" value="${s.id}" ${isChecked ? 'checked' : ''}>
+                <span>${escapeHtml(s.name)} (Roll ${s.roll || 'N/A'})</span>
+            </label>
+        `;
+    }).join("");
+};
+
+let _savingExtraClassAssignment = false;
+window.saveExtraClassAssignment = async function(e, assignmentId = "") {
+    e.preventDefault();
+    if (_savingExtraClassAssignment) return;
+    const submitBtn = e.target?.querySelector?.('button[type="submit"]');
+    const classVal = document.getElementById("ec-modal-class")?.value;
+    const subjectVal = document.getElementById("ec-modal-subject")?.value;
+    const teacherVal = document.getElementById("ec-modal-teacher")?.value;
+    const startTimeVal = document.getElementById("ec-modal-start-time")?.value?.trim() || "06:30 AM";
+    const endTimeVal = document.getElementById("ec-modal-end-time")?.value?.trim() || "07:45 AM";
+    const isSpecific = document.querySelector('input[name="ec-cohort-type"]:checked')?.value === "specific";
+
+    let studentIds = [];
+    if (isSpecific) {
+        document.querySelectorAll(".ec-student-chk:checked").forEach(cb => studentIds.push(cb.value));
+    }
+
+    if (!classVal || !subjectVal || !teacherVal) {
+        toast("Please fill all required fields!");
+        return;
+    }
+
+    const payload = {
+        class: classVal,
+        subject: subjectVal,
+        teacher_id: teacherVal,
+        start_time: startTimeVal,
+        end_time: endTimeVal,
+        student_ids: studentIds,
+        is_active: true
+    };
+
+    _savingExtraClassAssignment = true;
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+        toast("Saving extra class assignment...", 5000);
+        let error = null;
+
+        if (assignmentId) {
+            const res = await v1.from("extra_class_assignments").update(payload).eq("id", assignmentId);
+            error = res.error;
+            if (!error) {
+                const idx = allExtraClassAssignments.findIndex(a => a.id === assignmentId);
+                if (idx >= 0) allExtraClassAssignments[idx] = { ...allExtraClassAssignments[idx], ...payload };
+            }
+        } else {
+            const res = await v1.from("extra_class_assignments").insert(payload).select().single();
+            error = res.error;
+            if (res.data) {
+                allExtraClassAssignments.unshift(res.data);
+            } else if (!error) {
+                allExtraClassAssignments.unshift({ id: "ec-" + Date.now(), ...payload });
+            }
+        }
+
+        // Keep local cache updated
+        localStorage.setItem("cache_extra_class_assignments", JSON.stringify(allExtraClassAssignments));
+        closeModal();
+        toast("Extra Class Teacher assigned successfully! ✓");
+        window.renderAdminExtraClassesList();
+    } catch (err) {
+        console.warn("Assignment save fallback:", err);
+        closeModal();
+        toast("Extra Class Teacher assignment saved locally! ✓");
+    } finally {
+        _savingExtraClassAssignment = false;
+        if (submitBtn) submitBtn.disabled = false;
+    }
+};
+
+window.deleteExtraClassAssignment = async function(id) {
+    if (!confirm("Are you sure you want to remove this extra class assignment?")) return;
+    try {
+        await v1.from("extra_class_assignments").delete().eq("id", id);
+        allExtraClassAssignments = (allExtraClassAssignments || []).filter(a => a.id !== id);
+        localStorage.setItem("cache_extra_class_assignments", JSON.stringify(allExtraClassAssignments));
+        toast("Assignment removed.");
+        window.renderAdminExtraClassesList();
+    } catch (e) {
+        console.error("Delete error:", e);
+    }
+};
+
+window.openScheduleTestModal = function(testId = null, defaultClass = null, defaultSubject = null, defaultTeacherId = null) {
+    const existing = testId ? (allExtraClassTests || []).find(t => t.id === testId) : null;
+    const baseSubjects = (allSubjects && allSubjects.length > 0) ? allSubjects : DEFAULT_SUBJECTS;
+    const todayStr = getLocalToday ? getLocalToday() : new Date().toISOString().split("T")[0];
+
+    const selClass = existing?.class || defaultClass || "";
+    const selTeacher = existing?.teacher_id || defaultTeacherId || "";
+    const selSubject = existing?.subject || defaultSubject || "";
+
+    const initialCls = selClass || CLASS_OPTIONS[0];
+    const initialSub = selSubject || baseSubjects[0];
+    let defaultFm = 100;
+    if (window.getSubjectFullMarks && initialCls && initialSub) {
+        const fmObj = window.getSubjectFullMarks(initialSub, initialCls);
+        defaultFm = (typeof fmObj === 'object' ? ((fmObj.thFull || 0) + (fmObj.prFull || 0)) : parseFloat(fmObj)) || 100;
+    }
+    const defaultPm = Math.ceil(defaultFm * 0.35);
+
+    const initialFm = existing?.full_marks != null ? existing.full_marks : defaultFm;
+    const initialPm = existing?.pass_marks != null ? existing.pass_marks : defaultPm;
+
+    const classOpts = CLASS_OPTIONS.map(c => `
+        <option value="${c}" ${(selClass === c || (!selClass && c === CLASS_OPTIONS[0])) ? 'selected' : ''}>${c}</option>
+    `).join("");
+
+    const teacherOpts = (allTeachers || []).map(t => `
+        <option value="${t.id}" ${selTeacher === t.id ? 'selected' : ''}>${escapeHtml(t.full_name || "Teacher")}</option>
+    `).join("");
+
+    const subjectOpts = baseSubjects.map(s => `
+        <option value="${s}" ${selSubject === s ? 'selected' : ''}>${escapeHtml(s)}</option>
+    `).join("");
+
+    openModal(`
+        <div style="padding:0.5rem 0.25rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem;">
+                <div>
+                    <h3 style="font-size:1.2rem; font-weight:800; color:var(--primary); margin:0;">
+                        ${existing ? 'Edit Weekly Test' : 'Schedule Friday / Saturday Test'}
+                    </h3>
+                    <p style="font-size:0.8rem; color:var(--text-muted); margin:0.2rem 0 0 0;">
+                        Configure test evaluation parameters and assign the evaluator teacher.
+                    </p>
+                </div>
+            </div>
+
+            <form id="form-schedule-test" onsubmit="window.saveExtraClassTest(event, '${testId || ''}')">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:0.75rem;">
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Target Class</label>
+                        <select id="et-modal-class" class="form-input" onchange="window.onEtModalSubjectOrClassChange()" required>
+                            ${classOpts}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Subject</label>
+                        <select id="et-modal-subject" class="form-input" onchange="window.onEtModalSubjectOrClassChange()" required>
+                            ${subjectOpts}
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:0.75rem;">
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Test Type</label>
+                        <select id="et-modal-type" class="form-input" required>
+                            <option value="Friday Test" ${existing?.test_type === 'Friday Test' ? 'selected' : ''}>Friday Test</option>
+                            <option value="Saturday Test" ${existing?.test_type === 'Saturday Test' ? 'selected' : ''}>Saturday Test</option>
+                            <option value="Weekly Test" ${existing?.test_type === 'Weekly Test' ? 'selected' : ''}>Weekly Test</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Date (BS / AD)</label>
+                        <input type="text" id="et-modal-date" class="form-input nepali-date-picker" value="${existing?.date_bs || existing?.date || todayStr}" required>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:0.75rem;">
+                    <label class="form-label" style="font-weight:700; font-size:0.82rem;">Test Series Heading (e.g. First Friday Saturday Test)</label>
+                    <input type="text" id="et-modal-series" class="form-input" list="series-headings-options" value="${escapeHtml(existing?.title || 'First Friday Saturday Test')}" placeholder="e.g. First Friday Saturday Test" required>
+                    <datalist id="series-headings-options">
+                        <option value="First Friday Saturday Test">
+                        <option value="Second Friday Saturday Test">
+                        <option value="Third Friday Saturday Test">
+                        <option value="Fourth Friday Saturday Test">
+                    </datalist>
+                </div>
+
+                <div class="form-group" style="margin-bottom:0.75rem;">
+                    <label class="form-label" style="font-weight:700; font-size:0.82rem;">Chapters / Topic Covered (Optional)</label>
+                    <input type="text" id="et-modal-topic" class="form-input" value="${escapeHtml(existing?.topic || '')}" placeholder="e.g. Unit 3 Trigonometry & Vectors">
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:0.75rem;">
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Full Marks (FM)</label>
+                        <input type="number" id="et-modal-fm" class="form-input" value="${initialFm}" min="5" max="100" required>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-weight:700; font-size:0.82rem;">Pass Marks (PM)</label>
+                        <input type="number" id="et-modal-pm" class="form-input" value="${initialPm}" min="1" max="100" required>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:1.25rem;">
+                    <label class="form-label" style="font-weight:700; font-size:0.82rem;">Assigned Evaluator Teacher</label>
+                    <select id="et-modal-teacher" class="form-input" required>
+                        <option value="">-- Choose Evaluator --</option>
+                        ${teacherOpts}
+                    </select>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:0.5rem;">
+                    <button type="button" class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Schedule Test ✓</button>
+                </div>
+            </form>
+        </div>
+    `);
+
+    if (window.initNepaliDatePicker) {
+        window.initNepaliDatePicker(".nepali-date-picker");
+    }
+};
+
+window.onEtModalSubjectOrClassChange = function() {
+    const cls = document.getElementById("et-modal-class")?.value;
+    const sub = document.getElementById("et-modal-subject")?.value;
+    if (window.getSubjectFullMarks && cls && sub) {
+        const fmObj = window.getSubjectFullMarks(sub, cls);
+        const fm = (typeof fmObj === 'object' ? ((fmObj.thFull || 0) + (fmObj.prFull || 0)) : parseFloat(fmObj)) || 100;
+        const pm = Math.ceil(fm * 0.35);
+        const fmInput = document.getElementById("et-modal-fm");
+        const pmInput = document.getElementById("et-modal-pm");
+        if (fmInput) fmInput.value = fm;
+        if (pmInput) pmInput.value = pm;
+    }
+};
+
+let _savingExtraClassTest = false;
+window.saveExtraClassTest = async function(e, testId = "") {
+    e.preventDefault();
+    if (_savingExtraClassTest) return;
+    const submitBtn = e.target?.querySelector?.('button[type="submit"]');
+    const classVal = document.getElementById("et-modal-class")?.value;
+    const subjectVal = document.getElementById("et-modal-subject")?.value;
+    const typeVal = document.getElementById("et-modal-type")?.value;
+    const dateVal = document.getElementById("et-modal-date")?.value?.trim();
+    const seriesVal = document.getElementById("et-modal-series")?.value?.trim() || "First Friday Saturday Test";
+    const topicVal = document.getElementById("et-modal-topic")?.value?.trim() || "";
+    const fmVal = parseFloat(document.getElementById("et-modal-fm")?.value) || 100;
+    const pmVal = parseFloat(document.getElementById("et-modal-pm")?.value) || 35;
+    const teacherVal = document.getElementById("et-modal-teacher")?.value;
+
+    let dateAd = dateVal;
+    let dateBs = dateVal;
+    if (window.NepaliFunctions) {
+        try {
+            dateAd = window.NepaliFunctions.BS2AD(dateVal, "YYYY-MM-DD", "YYYY-MM-DD") || dateVal;
+        } catch (ex) {}
+    }
+
+    const payload = {
+        class: classVal,
+        subject: subjectVal,
+        test_type: typeVal,
+        title: seriesVal,
+        date: dateAd,
+        date_bs: dateBs,
+        full_marks: fmVal,
+        pass_marks: pmVal,
+        teacher_id: teacherVal
+    };
+
+    _savingExtraClassTest = true;
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+        toast("Scheduling test...", 5000);
+        let error = null;
+
+        if (testId) {
+            const res = await v1.from("extra_class_tests").update(payload).eq("id", testId);
+            error = res.error;
+            if (!error) {
+                const idx = allExtraClassTests.findIndex(t => t.id === testId);
+                if (idx >= 0) allExtraClassTests[idx] = { ...allExtraClassTests[idx], ...payload };
+            }
+        } else {
+            const res = await v1.from("extra_class_tests").insert(payload).select().single();
+            error = res.error;
+            if (res.data) {
+                allExtraClassTests.unshift(res.data);
+            } else if (!error) {
+                allExtraClassTests.unshift({ id: "et-" + Date.now(), ...payload });
+            }
+        }
+
+        localStorage.setItem("cache_extra_class_tests", JSON.stringify(allExtraClassTests));
+        closeModal();
+        toast("Friday/Saturday Test scheduled successfully! ✓");
+        window.renderAdminExtraTestsList();
+    } catch (err) {
+        console.warn("Test schedule save fallback:", err);
+        closeModal();
+        toast("Test scheduled locally! ✓");
+    } finally {
+        _savingExtraClassTest = false;
+        if (submitBtn) submitBtn.disabled = false;
+    }
+};
+
+window.deleteExtraClassTest = async function(id) {
+    if (!confirm("Are you sure you want to delete this scheduled test?")) return;
+    try {
+        await v1.from("extra_class_tests").delete().eq("id", id);
+        allExtraClassTests = (allExtraClassTests || []).filter(t => t.id !== id);
+        localStorage.setItem("cache_extra_class_tests", JSON.stringify(allExtraClassTests));
+        toast("Test removed.");
+        window.renderAdminExtraTestsList();
+    } catch (e) {
+        console.error("Delete error:", e);
+    }
+};
+
+window.openExtraTestModal = window.openScheduleTestModal;
+
+// ====================================================================
+// 45-MINUTE EXTRA CLASS ROUTINE ENGINE & TEST SERIES MANAGEMENT
+// ====================================================================
+
+function addMinutesToTimeString(timeStr, mins = 45) {
+  if (!timeStr) return "07:15 AM";
+  const m = timeStr.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!m) return "07:15 AM";
+  let h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  const ampm = m[3].toUpperCase();
+  if (ampm === "PM" && h < 12) h += 12;
+  if (ampm === "AM" && h === 12) h = 0;
+  let totalMin = h * 60 + min + mins;
+  totalMin = ((totalMin % 1440) + 1440) % 1440;
+  const newH = Math.floor(totalMin / 60);
+  const newMin = totalMin % 60;
+  const newAmpm = newH >= 12 ? "PM" : "AM";
+  const dispH = newH % 12 === 0 ? 12 : newH % 12;
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(dispH)}:${pad(newMin)} ${newAmpm}`;
+}
+
+let allExtraClassRoutines = [];
+window._currentRoutinePeriodsCount = 2;
+const DAYS_OF_WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+
+window.onExtraClassShiftChange = function(newShift) {
+  const startInput = document.getElementById("admin-ec-base-start");
+  if (startInput) {
+    if (newShift === "Evening" && (startInput.value === "06:30 AM" || startInput.value === "06:00 AM" || startInput.value === "07:00 AM")) {
+      startInput.value = "04:00 PM";
+    } else if (newShift === "Morning" && (startInput.value === "04:00 PM" || startInput.value === "03:30 PM" || startInput.value === "04:30 PM")) {
+      startInput.value = "06:30 AM";
+    }
+  }
+  const targetClass = document.getElementById("admin-ec-routine-class")?.value || "Grade 10";
+  window.loadAndRenderExtraClassRoutine(targetClass, newShift);
+};
+
+window.setRoutinePeriodsCount = function(count) {
+  window._currentRoutinePeriodsCount = Math.max(1, count);
+  const sel = document.getElementById("admin-ec-periods-count");
+  if (sel) sel.value = String(window._currentRoutinePeriodsCount);
+  const targetClass = document.getElementById("admin-ec-routine-class")?.value || "Grade 10";
+  window.renderAdminExtraClassRoutineGrid(targetClass);
+};
+
+window.addRoutinePeriodColumn = function() {
+  const current = window._currentRoutinePeriodsCount || 2;
+  window.setRoutinePeriodsCount(current + 1);
+  toast(`Added Period ${window._currentRoutinePeriodsCount}.`);
+};
+
+window.removeRoutinePeriodColumn = function() {
+  const current = window._currentRoutinePeriodsCount || 2;
+  if (current <= 1) {
+    toast("Routine must have at least 1 period.");
+    return;
+  }
+  window.setRoutinePeriodsCount(current - 1);
+  toast(`Removed last period. Routine now has ${window._currentRoutinePeriodsCount} period(s).`);
+};
+
+window.loadAndRenderExtraClassRoutine = async function(classNameArg, shiftArg) {
+  const clsSelect = document.getElementById("admin-ec-routine-class");
+  if (clsSelect) {
+    if (clsSelect.options.length === 0 && Array.isArray(CLASS_OPTIONS)) {
+      CLASS_OPTIONS.forEach(c => {
+        const opt = document.createElement("option");
+        opt.value = c;
+        opt.textContent = c;
+        clsSelect.appendChild(opt);
+      });
+    }
+    if (classNameArg) {
+      clsSelect.value = classNameArg;
+    }
+  }
+
+  const targetClass = classNameArg || clsSelect?.value || "Grade 10";
+  const shift = shiftArg || document.getElementById("admin-ec-routine-shift")?.value || "Morning";
+  const cacheKey = `cache_extra_class_routines_${targetClass}_${shift}`;
+
+  try {
+    const { data, error } = await v1.from("extra_class_routines")
+      .select("*")
+      .eq("class", targetClass)
+      .eq("shift", shift);
+    if (!error && data) {
+      allExtraClassRoutines = data;
+      localStorage.setItem(cacheKey, JSON.stringify(data));
+    } else {
+      const cached = localStorage.getItem(cacheKey);
+      allExtraClassRoutines = cached ? JSON.parse(cached) : [];
+    }
+  } catch (e) {
+    const cached = localStorage.getItem(cacheKey);
+    allExtraClassRoutines = cached ? JSON.parse(cached) : [];
+  }
+
+  // Calculate highest period number & start time from existing routines
+  let maxP = 2;
+  let detectedStart = null;
+  let detectedDuration = null;
+
+  (allExtraClassRoutines || []).forEach(r => {
+    if (r.period_no && r.period_no > maxP) maxP = r.period_no;
+    if (r.period_no === 1) {
+      if (r.start_time) detectedStart = r.start_time;
+      if (r.start_time && r.end_time) {
+        const sMin = window.parseExtraTimeToMinutes ? window.parseExtraTimeToMinutes(r.start_time) : null;
+        const eMin = window.parseExtraTimeToMinutes ? window.parseExtraTimeToMinutes(r.end_time) : null;
+        const diff = (sMin !== null && eMin !== null) ? (eMin - sMin) : 0;
+        if (diff > 0) detectedDuration = diff;
+      }
+    }
+  });
+
+  window._currentRoutinePeriodsCount = maxP;
+  const countSel = document.getElementById("admin-ec-periods-count");
+  if (countSel) countSel.value = String(maxP);
+
+  const startInput = document.getElementById("admin-ec-base-start");
+  if (startInput) {
+    if (detectedStart) {
+      startInput.value = detectedStart;
+    } else {
+      startInput.value = shift === "Evening" ? "04:00 PM" : "06:30 AM";
+    }
+  }
+
+  const durationSel = document.getElementById("admin-ec-period-duration");
+  if (durationSel && detectedDuration) {
+    durationSel.value = String(detectedDuration);
+  }
+
+  window.renderAdminExtraClassRoutineGrid(targetClass, shift);
+};
+
+window.renderAdminExtraClassRoutineGrid = function(targetClass, shiftArg) {
+  const container = document.getElementById("admin-ec-routine-grid");
+  if (!container) return;
+
+  const shiftEl = document.getElementById("admin-ec-routine-shift");
+  if (shiftArg && shiftEl) shiftEl.value = shiftArg;
+  const shift = shiftArg || shiftEl?.value || "Morning";
+  const baseStartTime = document.getElementById("admin-ec-base-start")?.value?.trim() || (shift === "Evening" ? "04:00 PM" : "06:30 AM");
+  const duration = Number(document.getElementById("admin-ec-period-duration")?.value || 45);
+  const periodsCount = window._currentRoutinePeriodsCount || 2;
+
+  // Build sequential period slots
+  const slots = [];
+  let curStart = baseStartTime;
+  for (let p = 1; p <= periodsCount; p++) {
+    const curEnd = addMinutesToTimeString(curStart, duration);
+    slots.push({ period_no: p, start_time: curStart, end_time: curEnd });
+    curStart = curEnd;
+  }
+
+  const baseSubjects = (allSubjects && allSubjects.length > 0) ? allSubjects : DEFAULT_SUBJECTS;
+  const extraSubjectsList = [...new Set([
+    "Optional Mathematics", "Science & Technology", "Optional Accountancy",
+    "Computer Science", "Economics", "Compulsory Mathematics", "English", "Nepali", ...baseSubjects
+  ])];
+
+  let html = `
+    <table class="table" style="width:100%; min-width:700px; border-collapse:separate; border-spacing:0; background:white; border-radius:12px; overflow:hidden; border:1px solid #e2e8f0;">
+      <thead>
+        <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+          <th style="padding:0.75rem 1rem; font-size:0.78rem; text-transform:uppercase; color:#475569; width:120px; font-weight:800;">
+            ${shift === "Evening" ? "🌙 Evening Day" : "☀️ Morning Day"}
+          </th>
+          ${slots.map(s => `
+            <th style="padding:0.75rem 1rem; font-size:0.78rem; color:#475569; border-left:1px solid #e2e8f0;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-weight:800; color:var(--primary); font-size:0.85rem;">Period ${s.period_no} (${duration}m)</span>
+                ${s.period_no === 1 ? '<span class="badge" style="background:#fef3c7; color:#b45309; font-size:0.65rem; font-weight:800; padding:2px 6px;">⚡ Takes Attendance</span>' : '<span style="font-size:0.65rem; color:#64748b;">Topic & HW</span>'}
+              </div>
+              <div style="font-size:0.72rem; color:#64748b; font-weight:600; margin-top:2px;">
+                ${s.start_time} – ${s.end_time}
+              </div>
+            </th>
+          `).join("")}
+        </tr>
+      </thead>
+      <tbody>
+  `;
+
+  DAYS_OF_WEEK.forEach((day, dIdx) => {
+    const isFri = day === "Friday";
+    html += `
+      <tr style="border-bottom:1px solid #f1f5f9; background:${dIdx % 2 === 0 ? '#fff' : '#fafafa'};">
+        <td style="padding:0.85rem 1rem; font-weight:700; color:#1e293b; font-size:0.85rem; vertical-align:top;">
+          ${day}
+          ${isFri ? '<div style="font-size:0.65rem; color:#d97706; font-weight:700;">(Test Day)</div>' : ''}
+        </td>
+        ${slots.map(s => {
+          const match = (allExtraClassRoutines || []).find(r => (r.shift || "Morning") === shift && r.day_of_week === day && Number(r.period_no) === s.period_no);
+          const selSub = match?.subject || (s.period_no === 1 ? "Optional Mathematics" : (s.period_no === 2 ? "Science & Technology" : "Computer Science"));
+          const selTeacher = match?.teacher_id || "";
+          return `
+            <td style="padding:0.65rem; border-left:1px solid #e2e8f0; vertical-align:top;" data-day="${day}" data-period="${s.period_no}">
+              <div style="margin-bottom:0.35rem;">
+                <label style="font-size:0.68rem; font-weight:700; color:#64748b; display:block; margin-bottom:2px;">Subject</label>
+                <input type="text" class="form-input ec-routine-sub" list="ec-routine-sub-list" value="${escapeHtml(selSub)}" style="font-size:0.78rem; padding:0.3rem 0.5rem; height:auto; width:100%;" placeholder="Subject...">
+              </div>
+              <div>
+                <label style="font-size:0.68rem; font-weight:700; color:#64748b; display:block; margin-bottom:2px;">Assigned Teacher</label>
+                <select class="form-input ec-routine-teacher" style="font-size:0.78rem; padding:0.3rem 0.5rem; height:auto; width:100%;">
+                  <option value="">-- Choose Teacher --</option>
+                  ${(allTeachers || []).map(t => `<option value="${t.id}" ${t.id === selTeacher ? 'selected' : ''}>${escapeHtml(t.full_name || "Teacher")}</option>`).join("")}
+                </select>
+              </div>
+            </td>
+          `;
+        }).join("")}
+      </tr>
+    `;
+  });
+
+  html += `
+      </tbody>
+    </table>
+    <datalist id="ec-routine-sub-list">
+      ${extraSubjectsList.map(s => `<option value="${escapeHtml(s)}">`).join("")}
+    </datalist>
+  `;
+
+  container.innerHTML = html;
+  if (window.lucide) window.lucide.createIcons();
+};
+
+window.recalcRoutinePeriodSlots = function() {
+  const targetClass = document.getElementById("admin-ec-routine-class")?.value || "Grade 10";
+  window.renderAdminExtraClassRoutineGrid(targetClass);
+};
+
+window.copySundayToAllWeek = function() {
+  const container = document.getElementById("admin-ec-routine-grid");
+  if (!container) return;
+
+  const sundayCells = container.querySelectorAll('td[data-day="Sunday"]');
+  const sundayConfig = [];
+  sundayCells.forEach(cell => {
+    const p = cell.dataset.period;
+    const sub = cell.querySelector('.ec-routine-sub')?.value || "";
+    const teacher = cell.querySelector('.ec-routine-teacher')?.value || "";
+    sundayConfig.push({ period: p, sub, teacher });
+  });
+
+  ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].forEach(day => {
+    sundayConfig.forEach(cfg => {
+      const cell = container.querySelector(`td[data-day="${day}"][data-period="${cfg.period}"]`);
+      if (cell) {
+        const subInput = cell.querySelector('.ec-routine-sub');
+        const teacherSel = cell.querySelector('.ec-routine-teacher');
+        if (subInput) subInput.value = cfg.sub;
+        if (teacherSel) teacherSel.value = cfg.teacher;
+      }
+    });
+  });
+
+  toast("Copied Sunday routine to all week days! Click 'Save Routine' to finalize.");
+};
+
+window.saveAdminExtraClassRoutine = async function() {
+  const targetClass = document.getElementById("admin-ec-routine-class")?.value || "Grade 10";
+  const shift = document.getElementById("admin-ec-routine-shift")?.value || "Morning";
+  const baseStartTime = document.getElementById("admin-ec-base-start")?.value?.trim() || (shift === "Evening" ? "04:00 PM" : "06:30 AM");
+  const duration = Number(document.getElementById("admin-ec-period-duration")?.value || 45);
+  const periodsCount = window._currentRoutinePeriodsCount || 2;
+  const container = document.getElementById("admin-ec-routine-grid");
+  if (!container) return;
+
+  const slots = [];
+  let curStart = baseStartTime;
+  for (let p = 1; p <= periodsCount; p++) {
+    const curEnd = addMinutesToTimeString(curStart, duration);
+    slots.push({ period_no: p, start_time: curStart, end_time: curEnd });
+    curStart = curEnd;
+  }
+
+  const routineRows = [];
+  DAYS_OF_WEEK.forEach(day => {
+    slots.forEach(s => {
+      const cell = container.querySelector(`td[data-day="${day}"][data-period="${s.period_no}"]`);
+      if (cell) {
+        const sub = cell.querySelector('.ec-routine-sub')?.value?.trim();
+        const teacherId = cell.querySelector('.ec-routine-teacher')?.value;
+        if (sub && teacherId) {
+          routineRows.push({
+            class: targetClass,
+            shift: shift,
+            day_of_week: day,
+            period_no: s.period_no,
+            start_time: s.start_time,
+            end_time: s.end_time,
+            subject: sub,
+            teacher_id: teacherId,
+            student_ids: []
+          });
+        }
+      }
+    });
+  });
+
+  if (routineRows.length === 0) {
+    toast("Please configure at least one period with Subject and Teacher.");
+    return;
+  }
+
+  // Routine Conflict Detection: check if any teacher is double-booked in another class at overlapping time
+  try {
+    const { data: otherRoutines } = await v1.from("extra_class_routines")
+      .select("class, shift, day_of_week, period_no, start_time, end_time, teacher_id, subject")
+      .neq("class", targetClass);
+    const conflicts = window.detectExtraClassRoutineConflicts(routineRows, otherRoutines || []);
+    if (conflicts.length > 0) {
+      const conflictLines = conflicts.slice(0, 5).map(c => {
+        const tObj = (allTeachers || []).find(t => String(t.id) === String(c.teacherId));
+        const tName = tObj?.full_name || "Teacher";
+        return `• ${tName} on ${c.day} (${c.newTime}) conflicts with ${c.otherClass} (${c.otherTime})`;
+      }).join("\n");
+      toast(`Routine conflict detected! ${conflicts.length} teacher overlap(s) found.`, 5000);
+      alert(`⚠️ Teacher Routine Conflict Detected:\n\n${conflictLines}\n\nPlease adjust the teacher or time slot before saving.`);
+      return;
+    }
+  } catch (confErr) {
+    console.warn("Conflict check skipped:", confErr);
+  }
+
+  const cacheKey = `cache_extra_class_routines_${targetClass}_${shift}`;
+  try {
+    toast(`Saving ${shift} Extra Class Routine (${periodsCount} periods, ${duration}m slots)...`, 6000);
+
+    // Remove any previous periods > periodsCount for this class & shift
+    try {
+      await v1.from("extra_class_routines")
+        .delete()
+        .eq("class", targetClass)
+        .eq("shift", shift)
+        .gt("period_no", periodsCount);
+    } catch (cleanErr) {
+      console.warn("Cleanup old periods warning:", cleanErr);
+    }
+
+    for (const row of routineRows) {
+      await v1.from("extra_class_routines").upsert(row, { onConflict: "class,shift,day_of_week,period_no" });
+    }
+    allExtraClassRoutines = routineRows;
+    localStorage.setItem(cacheKey, JSON.stringify(routineRows));
+
+    // Sync Period 1 to extra_class_assignments (update existing row instead of duplicating — QA-47)
+    const p1Rows = routineRows.filter(r => r.period_no === 1);
+    if (p1Rows.length > 0) {
+      const p1Teacher = p1Rows[0].teacher_id;
+      const p1Sub = p1Rows[0].subject;
+      const { data: existingAssign } = await v1.from("extra_class_assignments")
+        .select("id")
+        .eq("class", targetClass)
+        .eq("subject", p1Sub)
+        .eq("teacher_id", p1Teacher)
+        .limit(1)
+        .maybeSingle();
+      if (existingAssign?.id) {
+        await v1.from("extra_class_assignments").update({
+          start_time: slots[0].start_time,
+          end_time: slots[0].end_time,
+          is_active: true
+        }).eq("id", existingAssign.id);
+      } else {
+        await v1.from("extra_class_assignments").insert({
+          class: targetClass,
+          subject: p1Sub,
+          teacher_id: p1Teacher,
+          start_time: slots[0].start_time,
+          end_time: slots[0].end_time,
+          is_active: true
+        });
+      }
+    }
+
+    toast(`${shift} Extra Class Routine saved successfully! ✓`);
+  } catch (err) {
+    console.error("Save routine error:", err);
+    localStorage.setItem(cacheKey, JSON.stringify(routineRows));
+    toast(`${shift} Routine saved locally! ✓`);
+  }
+};
+
+// ============================================================================
+// EXTRA CLASS ROUTINE CONFLICT DETECTOR & ATTENDANCE ANALYTICS / DEFAULTERS
+// ============================================================================
+
+window.parseExtraTimeToMinutes = function(timeStr) {
+  if (!timeStr) return null;
+  const m = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+  if (!m) return null;
+  let h = parseInt(m[1], 10);
+  const mins = parseInt(m[2], 10);
+  const mod = (m[3] || "AM").toUpperCase();
+  if (mod === "PM" && h < 12) h += 12;
+  if (mod === "AM" && h === 12) h = 0;
+  return h * 60 + mins;
+};
+
+window.detectExtraClassRoutineConflicts = function(newRows = [], otherRows = []) {
+  const conflicts = [];
+  for (const nr of newRows) {
+    if (!nr.teacher_id || !nr.day_of_week) continue;
+    const nStart = window.parseExtraTimeToMinutes(nr.start_time);
+    const nEnd = window.parseExtraTimeToMinutes(nr.end_time);
+    if (nStart === null || nEnd === null) continue;
+
+    for (const or of otherRows) {
+      if (String(or.teacher_id) !== String(nr.teacher_id)) continue;
+      if (String(or.day_of_week).toLowerCase() !== String(nr.day_of_week).toLowerCase()) continue;
+      const oStart = window.parseExtraTimeToMinutes(or.start_time);
+      const oEnd = window.parseExtraTimeToMinutes(or.end_time);
+      if (oStart === null || oEnd === null) continue;
+
+      // Overlap check: [nStart, nEnd) overlaps [oStart, oEnd)
+      if (nStart < oEnd && oStart < nEnd) {
+        conflicts.push({
+          teacherId: nr.teacher_id,
+          day: nr.day_of_week,
+          newClass: nr.class,
+          newTime: `${nr.start_time} - ${nr.end_time}`,
+          otherClass: or.class,
+          otherTime: `${or.start_time} - ${or.end_time}`
+        });
+      }
+    }
+  }
+  return conflicts;
+};
+
+window.openExtraClassAnalyticsModal = async function(classFilter = "All") {
+  openModal(`<div style="padding:2rem; text-align:center;"><div class="spinner"></div><p style="margin-top:0.75rem; color:var(--text-muted);">Loading Extra Class Attendance Analytics…</p></div>`);
+  try {
+    let records = [];
+    const { data, error } = await v1.from("extra_class_attendance")
+      .select("id, student_id, status, late_minutes, created_at")
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    if (!error && data) {
+      records = data;
+    } else {
+      records = JSON.parse(localStorage.getItem("cache_extra_class_attendance") || "[]");
+    }
+
+    const studentMap = new Map((allStudents || []).map(s => [String(s.id), s]));
+    const statsByStudent = {};
+
+    records.forEach(r => {
+      const sid = String(r.student_id || "");
+      if (!sid) return;
+      const stu = studentMap.get(sid);
+      if (classFilter && classFilter !== "All" && stu && stu.class !== classFilter) return;
+
+      if (!statsByStudent[sid]) {
+        statsByStudent[sid] = {
+          studentId: sid,
+          name: stu?.name || `Student (${sid})`,
+          className: stu?.class || "-",
+          roll: stu?.roll || "-",
+          total: 0,
+          present: 0,
+          late: 0,
+          absent: 0,
+          totalLateMins: 0
+        };
+      }
+      const st = statsByStudent[sid];
+      st.total++;
+      const code = String(r.status || "P").toUpperCase();
+      if (code === "A") st.absent++;
+      else if (code === "L") {
+        st.late++;
+        st.totalLateMins += Number(r.late_minutes || 0);
+      } else {
+        st.present++;
+      }
+    });
+
+    const rows = Object.values(statsByStudent).map(s => {
+      const attended = s.present + s.late;
+      const pct = s.total > 0 ? Math.round((attended / s.total) * 100) : 0;
+      const isDefaulter = (s.late + s.absent) >= 3 || (s.total >= 3 && pct < 75);
+      return { ...s, pct, isDefaulter };
+    }).sort((a, b) => (b.isDefaulter - a.isDefaulter) || (b.absent + b.late) - (a.absent + a.late) || b.totalLateMins - a.totalLateMins);
+
+    window._lastEcAnalyticsRows = rows;
+    const defaultersCount = rows.filter(r => r.isDefaulter).length;
+    const avgPct = rows.length > 0 ? Math.round(rows.reduce((acc, r) => acc + r.pct, 0) / rows.length) : 0;
+    const totalLateAll = rows.reduce((acc, r) => acc + r.totalLateMins, 0);
+
+    const tableRowsHtml = rows.length === 0
+      ? `<tr><td colspan="7" style="text-align:center; padding:2rem; color:var(--text-muted);">No extra class attendance records found.</td></tr>`
+      : rows.map((r, rIdx) => `
+        <tr style="border-bottom:1px solid #e2e8f0; ${r.isDefaulter ? 'background:#fef2f2;' : ''}">
+          <td style="padding:8px 10px; font-weight:700;">
+            ${escapeHtml(r.name)}
+            ${r.isDefaulter ? `<span class="badge" style="background:#fee2e2; color:#b91c1c; font-size:0.65rem; margin-left:4px;">DEFAULTER</span>` : ""}
+            <div style="font-size:0.7rem; color:#64748b;">${escapeHtml(r.className)} • Roll ${escapeHtml(String(r.roll))}</div>
+          </td>
+          <td style="padding:8px; text-align:center; font-weight:700; color:#15803d;">${r.present}</td>
+          <td style="padding:8px; text-align:center; font-weight:700; color:#d97706;">${r.late}</td>
+          <td style="padding:8px; text-align:center; font-weight:700; color:#dc2626;">${r.absent}</td>
+          <td style="padding:8px; text-align:center; font-weight:800;">${r.pct}%</td>
+          <td style="padding:8px; text-align:center; font-size:0.8rem; color:#92400e;">${r.totalLateMins}m</td>
+          <td style="padding:8px; text-align:center;">
+            ${r.isDefaulter ? `<button class="btn btn-xs btn-primary" onclick="(function(row){ if(row) window.notifyExtraClassDefaulter(row.studentId, row.name, row.late, row.absent, row.totalLateMins); })(window._lastEcAnalyticsRows[${rIdx}])" style="font-size:0.7rem; padding:0.2rem 0.55rem;">Alert Parent</button>` : `<span style="color:#94a3b8; font-size:0.75rem;">OK</span>`}
+          </td>
+        </tr>
+      `).join("");
+
+    openModal(`
+      <div style="padding:0.25rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
+          <div>
+            <h2 style="margin:0; font-size:1.15rem; font-weight:800;">📊 Extra Class Attendance & Defaulters</h2>
+            <p style="margin:0.15rem 0 0 0; font-size:0.75rem; color:var(--text-muted);">Scope: ${escapeHtml(classFilter)} • Defaulter rule: 3+ Late/Absent or &lt;75% attendance</p>
+          </div>
+          <button class="btn btn-sm btn-secondary" onclick="window.exportExtraClassAnalyticsCsv()">
+            <i data-lucide="download" style="width:14px; height:14px; margin-right:4px;"></i> Export CSV
+          </button>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(110px, 1fr)); gap:0.5rem; margin-bottom:1rem;">
+          <div class="card" style="padding:0.75rem; text-align:center; background:#f8fafc;">
+            <div style="font-size:0.68rem; color:#64748b; font-weight:700; text-transform:uppercase;">Students</div>
+            <div style="font-size:1.25rem; font-weight:900; color:var(--primary);">${rows.length}</div>
+          </div>
+          <div class="card" style="padding:0.75rem; text-align:center; background:#f0fdf4;">
+            <div style="font-size:0.68rem; color:#15803d; font-weight:700; text-transform:uppercase;">Avg Attendance</div>
+            <div style="font-size:1.25rem; font-weight:900; color:#15803d;">${avgPct}%</div>
+          </div>
+          <div class="card" style="padding:0.75rem; text-align:center; background:#fef2f2;">
+            <div style="font-size:0.68rem; color:#b91c1c; font-weight:700; text-transform:uppercase;">Defaulters</div>
+            <div style="font-size:1.25rem; font-weight:900; color:#dc2626;">${defaultersCount}</div>
+          </div>
+          <div class="card" style="padding:0.75rem; text-align:center; background:#fffbeb;">
+            <div style="font-size:0.68rem; color:#b45309; font-weight:700; text-transform:uppercase;">Total Late</div>
+            <div style="font-size:1.25rem; font-weight:900; color:#d97706;">${totalLateAll}m</div>
+          </div>
+        </div>
+
+        <div style="max-height:55vh; overflow:auto; border:1px solid #e2e8f0; border-radius:10px;">
+          <table style="width:100%; border-collapse:collapse; font-size:0.82rem;">
+            <thead>
+              <tr style="background:#f1f5f9; color:#475569; font-size:0.72rem; text-transform:uppercase; position:sticky; top:0;">
+                <th style="padding:8px 10px; text-align:left;">Student</th>
+                <th style="padding:8px; text-align:center;">P</th>
+                <th style="padding:8px; text-align:center;">L</th>
+                <th style="padding:8px; text-align:center;">A</th>
+                <th style="padding:8px; text-align:center;">%</th>
+                <th style="padding:8px; text-align:center;">Late</th>
+                <th style="padding:8px; text-align:center;">Action</th>
+              </tr>
+            </thead>
+            <tbody>${tableRowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+    `);
+    if (window.lucide) window.lucide.createIcons();
+  } catch (err) {
+    console.error("Extra class analytics error:", err);
+    openModal(`<div style="padding:2rem; text-align:center; color:var(--error);">Failed to load analytics: ${escapeHtml(err.message || err)}</div>`);
+  }
+};
+
+window.exportExtraClassAnalyticsCsv = function() {
+  const rows = window._lastEcAnalyticsRows || [];
+  if (rows.length === 0) {
+    toast("No analytics data to export.");
+    return;
+  }
+  const header = ["Student Name", "Class", "Roll", "Present", "Late", "Absent", "Attendance %", "Total Late Mins", "Defaulter"];
+  const lines = [header.join(",")].concat(
+    rows.map(r => [
+      `"${String(r.name).replace(/"/g, '""')}"`,
+      `"${String(r.className).replace(/"/g, '""')}"`,
+      `"${String(r.roll).replace(/"/g, '""')}"`,
+      r.present, r.late, r.absent, r.pct, r.totalLateMins, r.isDefaulter ? "YES" : "NO"
+    ].join(","))
+  );
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `Extra_Class_Attendance_Analytics_${getLocalToday()}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast("CSV exported!");
+};
+
+window.notifyExtraClassDefaulter = async function(studentId, studentName, lateCount, absentCount, totalLateMins) {
+  if (!confirm(`Send Extra Class Attendance Warning to ${studentName}'s parent?`)) return;
+  const subject = `⚠️ Extra Class Attendance Alert: ${studentName}`;
+  const body = `${studentName} has recorded ${lateCount} late arrival(s) (${totalLateMins} mins total) and ${absentCount} absence(s) in Extra Classes. Please ensure punctual attendance.`;
+  try {
+    await v1.from("messages").insert({
+      sender_id: window.currentUser?.id || null,
+      target_type: "individual",
+      target_value: studentId,
+      recipient_id: studentId,
+      subject,
+      body
+    });
+    await v1.from("notifications").insert({
+      title: subject,
+      body,
+      type: "extra_attendance",
+      target_type: "student",
+      target_value: studentId
+    });
+    toast(`✅ Alert sent to ${studentName}'s parent!`);
+  } catch (err) {
+    toast("Failed to send alert: " + (err.message || err));
+  }
 };

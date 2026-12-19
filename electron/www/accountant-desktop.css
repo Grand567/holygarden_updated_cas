@@ -145,6 +145,7 @@ main.container::-webkit-scrollbar-thumb:hover {
 /* ========== Sidebar Navigation (Desktop Conversion) ========== */
 .bottom-nav {
     position: fixed;
+    display: flex;
     left: 0;
     top: 0;
     bottom: 0;
@@ -312,7 +313,7 @@ select.form-input { cursor: pointer; }
     inset: 0;
     background: rgba(15,23,42,0.5);
     backdrop-filter: blur(4px);
-    z-index: 2000;
+    z-index: 20000 !important;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -384,13 +385,16 @@ select.form-input { cursor: pointer; }
     border-radius: var(--radius-md);
     font-size: 0.875rem;
     font-weight: 500;
-    z-index: 3000;
+    z-index: 30000 !important;
     opacity: 0;
     transition: all 0.3s;
     box-shadow: var(--shadow-lg);
     pointer-events: none;
     max-width: 360px;
     white-space: normal;
+}
+.ndp-container {
+    z-index: 999999 !important;
 }
 .toast.show {
     opacity: 1;
@@ -458,6 +462,11 @@ tbody tr:hover {
     align-items: center;
     justify-content: center;
     transition: opacity 0.4s ease-out, visibility 0.4s;
+}
+.splash-screen.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
 }
 .spinner {
     width: 40px;
@@ -576,3 +585,32 @@ tbody tr:hover {
 }
 .ird-info-bar strong { color: #1e40af; }
 .ird-info-icon { font-size: 1.2rem; flex-shrink: 0; margin-top: 0.05rem; }
+
+/* ========== Accounting Tab Styles ========== */
+.accounting-tab-btn {
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-weight: 600;
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+.accounting-tab-btn:hover {
+    background: #e2e8f0;
+}
+.accounting-tab-btn.active {
+    background: var(--primary);
+    color: #ffffff;
+    border-color: var(--primary-dark);
+}
+.badge-danger {
+    background: #fee2e2;
+    color: #ef4444;
+}
+.badge-success {
+    background: #d1fae5;
+    color: #059669;
+}

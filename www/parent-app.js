@@ -1,6 +1,7 @@
 import v1 from "./supabase.js";
-import { validateSession, openModal, closeModal, toast, logout, escapeHtml, getLocalToday, TERMS, checkNewFeatures, safeParseAssignments, CACHE_DURATION, shouldFetch, initNepaliDatePicker, formatDateLabel, fetchProfileMap, sortStudentsList } from "./shared.js";
-import { IS_PRODUCTION, ESEWA_CONFIG } from "./config.js";
+import { validateSession, openModal, closeModal, toast, logout, escapeHtml, getLocalToday, TERMS, checkNewFeatures, safeParseAssignments, CACHE_DURATION, shouldFetch, initNepaliDatePicker, formatDateLabel, fetchProfileMap, sortStudentsList, getEduScoreTermIssueDate, getSubjectFullMarks } from "./shared.js";
+import { IS_PRODUCTION, ESEWA_CONFIG, SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+import { showSystemStatusBarNotification, isNotificationTargetedToChild as rigidIsTargetedToChild, isNotificationTargetedToParent as rigidIsTargetedToParent, initNotificationSync, syncSessionToNative, checkAndDispatchEveningHomeworkDigest, playNotificationChime, requestNotificationPermission, initNotificationTapListener, initFcmPushRegistration } from "./notification-hub.js";
 window.supabaseClient = v1;
 let currentParent = null;
 let myChildren = [];
@@ -43,57 +44,49 @@ function extractMentionedClasses(text) {
   return matches.map(m => normalizeClassName(m));
 }
 
-function isTargetedToChild(targetType, targetVal, titleAndBodyText, child) {
+function isTargetedToChild(first, second, third, fourth, fifth) {
+  if (typeof first === "object" && first !== null) {
+    const notif = first;
+    const child = second;
+    return rigidIsTargetedToChild(notif, child);
+  }
+  const targetType = first;
+  const targetVal = second;
+  const titleAndBodyText = third;
+  const child = fourth;
+  const notifType = fifth;
   if (!child) return false;
-  const childClassNorm = normalizeClassName(child.class);
-  const childId = String(child.id || '').trim();
-  const tType = String(targetType || '').toLowerCase().trim();
-  const tValNorm = normalizeClassName(targetVal);
-  const rawTargetVal = String(targetVal || '').trim();
-
-  // 1. Direct target type matching
-  if (tType === "individual" || tType === "student") {
-    return rawTargetVal === childId;
-  }
-
-  if (tType === "class") {
-    return tValNorm === childClassNorm;
-  }
-
-  // 2. Specific target value matching (when target_type might be empty or custom)
-  if (tValNorm && tValNorm !== 'school' && tValNorm !== 'all') {
-    if (rawTargetVal === childId || tValNorm === childClassNorm) {
-      return true;
-    }
-    // Targeted explicitly to another student or another class
-    return false;
-  }
-
-  // 3. School-wide / all targets
-  if (tType === 'school' || tType === 'all' || tValNorm === 'school' || tValNorm === 'all' || (!tType && !tValNorm)) {
-    const mentioned = extractMentionedClasses(titleAndBodyText);
-    if (mentioned.length > 0) {
-      // If specific classes are mentioned in the notice body/subject, restrict to those classes
-      return mentioned.includes(childClassNorm);
-    }
-    return true; // General school notice applies to everyone
-  }
-
-  // Fallback check on mentioned classes
-  const mentioned = extractMentionedClasses(titleAndBodyText);
-  if (mentioned.length > 0) {
-    return mentioned.includes(childClassNorm);
-  }
-
-  return false;
+  const notifObj = {
+    target_type: targetType,
+    target_value: targetVal,
+    recipient_id: targetVal,
+    type: notifType || (targetType === "class" || targetType === "individual" ? "message" : "notice"),
+    title: titleAndBodyText,
+    body: titleAndBodyText
+  };
+  return rigidIsTargetedToChild(notifObj, child);
 }
 
-function isTargetedToParent(targetType, targetVal, titleAndBodyText, childrenList) {
-  if (selectedChild) {
-    return isTargetedToChild(targetType, targetVal, titleAndBodyText, selectedChild);
+function isTargetedToParent(first, second, third, fourth, fifth) {
+  if (typeof first === "object" && first !== null) {
+    const notif = first;
+    const childrenList = second;
+    return rigidIsTargetedToParent(notif, childrenList);
   }
-  if (!childrenList || !childrenList.length) return false;
-  return childrenList.some(child => isTargetedToChild(targetType, targetVal, titleAndBodyText, child));
+  const targetType = first;
+  const targetVal = second;
+  const titleAndBodyText = third;
+  const childrenList = fourth;
+  const notifType = fifth;
+  const notifObj = {
+    target_type: targetType,
+    target_value: targetVal,
+    recipient_id: targetVal,
+    type: notifType || (targetType === "class" || targetType === "individual" ? "message" : "notice"),
+    title: titleAndBodyText,
+    body: titleAndBodyText
+  };
+  return rigidIsTargetedToParent(notifObj, childrenList);
 }
 
 function hideSplashScreen() {
@@ -178,25 +171,115 @@ async function initParentPortal() {
     initRealtime();
     updateBadges();
     startNotificationPolling();
-    // Auto-show unread notifications popup once per session after login
+
+    // Immediately request system notification permission on installation/launch
+    requestNotificationPermission();
+
+    // Listen for notification taps from mobile status bar
+    initNotificationTapListener(async (extra) => {
+      try {
+        const targetClass = extra?.class || extra?.childClass;
+        const normCls = c => String(c || "").trim().toLowerCase().replace(/\b(class|grade|sec|section)\b/gi, "").replace(/[^a-z0-9]/g, "");
+        if (!selectedChild && myChildren && myChildren.length > 0) {
+          const targetChild = extra?.childId
+            ? (myChildren.find(c => String(c.id) === String(extra.childId)) || myChildren[0])
+            : (targetClass
+                ? (myChildren.find(c => normCls(c.class) === normCls(targetClass)) || myChildren[0])
+                : myChildren[0]);
+          if (targetChild && window.viewChild) {
+            await window.viewChild(targetChild.id, false);
+          }
+        } else if (extra?.childId && selectedChild && String(selectedChild.id) !== String(extra.childId) && window.viewChild) {
+          await window.viewChild(extra.childId, false);
+        } else if (!extra?.childId && targetClass && selectedChild && normCls(selectedChild.class) !== normCls(targetClass) && window.viewChild) {
+          const matchingChild = (myChildren || []).find(c => normCls(c.class) === normCls(targetClass));
+          if (matchingChild) {
+            await window.viewChild(matchingChild.id, false);
+          }
+        }
+        if (extra?.actionType === "message") {
+          window.switchTab("messages");
+        } else if (extra?.actionType === "routine" || extra?.actionType === "exam") {
+          window.switchTab("routine");
+        } else if (extra?.actionType === "attendance" || extra?.actionType === "extra_attendance") {
+          if (extra?.actionType === "extra_attendance") window._parentAttMode = "extra";
+          window.switchTab("attendance");
+        } else if (extra?.actionType === "mark" || extra?.actionType === "marks" || extra?.actionType === "cas" || extra?.actionType === "extra_test") {
+          if (extra?.actionType === "extra_test") window._parentMarksMode = "extra_tests";
+          window.switchTab("marks");
+        } else if (extra?.actionType === "hw_track" || extra?.actionType === "homework") {
+          window.switchTab("homework");
+        } else if (extra?.id && typeof window.openNotificationsFeed === "function") {
+          window.openNotificationsFeed();
+        }
+      } catch (tapErr) {
+        console.warn("Notification tap handler error:", tapErr);
+      }
+    });
+
+    if (typeof initNotificationSync === "function" && currentParent) {
+      window._parentNotifSyncCtrl = initNotificationSync('parent', () => ({
+        id: currentParent?.id,
+        children: myChildren,
+        selectedChild
+      }), updateBadges);
+    }
+
+    const activeChild = selectedChild || (myChildren && myChildren.length > 0 ? myChildren[0] : null);
+    if (typeof syncSessionToNative === "function" && currentParent) {
+      syncSessionToNative({
+        role: "parent",
+        userId: String(currentParent.id || ""),
+        studentId: String(activeChild?.id || ""),
+        studentName: String(activeChild?.name || ""),
+        studentClass: String(activeChild?.class || ""),
+        studentIds: JSON.stringify((myChildren || []).map(c => String(c.id || "")).filter(Boolean)),
+        studentClasses: JSON.stringify([...new Set((myChildren || []).map(c => String(c.class || "")).filter(Boolean))]),
+        supabaseUrl: SUPABASE_URL,
+        supabaseKey: SUPABASE_ANON_KEY
+      });
+    }
+    if (typeof initFcmPushRegistration === "function" && currentParent) {
+      initFcmPushRegistration({
+        role: "parent",
+        userId: String(currentParent.id || ""),
+        studentIds: (myChildren || []).map(c => String(c.id || "")).filter(Boolean),
+        studentClasses: [...new Set((myChildren || []).map(c => String(c.class || "")).filter(Boolean))]
+      });
+    }
+    // Auto-show unread notifications popup once per session after login (School Notices & Messages ONLY - Never Homework)
     if (!sessionStorage.getItem('notif_shown_' + (currentParent?.id || ''))) {
       setTimeout(async () => {
         try {
           if (!myChildren || myChildren.length === 0) return;
           const _since = localStorage.getItem('global_notif_last_read_' + currentParent.id) || new Date(Date.now() - 7 * 24 * 3600000).toISOString();
           const { data: _msgList } = await v1.from('messages').select('*').gt('created_at', _since).order('created_at', { ascending: false }).limit(20);
-          const relevantMsgs = (_msgList || []).filter(m => isTargetedToParent(m.target_type, m.target_value, (m.subject || '') + ' ' + (m.body || ''), myChildren));
+          const relevantMsgs = (_msgList || []).filter(m => isTargetedToParent({ ...m, type: 'message', title: m.subject }, myChildren));
           if (relevantMsgs.length > 0) {
-            playNotificationSound();
+            playNotificationChime();
             window.showNoticePopupModal(relevantMsgs[0]);
           } else {
-            const { data: _notifList } = await v1.from('notifications').select('*').gt('created_at', _since).limit(20);
-            const relevantNotifs = (_notifList || []).filter(n => isTargetedToParent(n.target_type, n.target_value, (n.title || '') + ' ' + (n.body || ''), myChildren));
-            if (relevantNotifs.length > 0) {
-              playNotificationSound();
-              toast('🔔 You have new notifications! Tap the bell to view.');
+            const { data: _noticesList } = await v1.from('notices').select('*').eq('is_active', true).gt('created_at', _since).order('created_at', { ascending: false }).limit(5);
+            if (_noticesList && _noticesList.length > 0) {
+              playNotificationChime();
+              window.showNoticePopupModal(_noticesList[0]);
+            } else {
+              const { data: _notifList } = await v1.from('notifications').select('*').gt('created_at', _since).limit(20);
+              const schoolNotices = (_notifList || []).filter(n => n.type === 'notice' && isTargetedToParent(n, myChildren));
+              if (schoolNotices.length > 0) {
+                playNotificationChime();
+                window.showNoticePopupModal(schoolNotices[0]);
+              } else {
+                const otherAlerts = (_notifList || []).filter(n => n.type !== 'homework' && isTargetedToParent(n, myChildren));
+                if (otherAlerts.length > 0) {
+                  playNotificationChime();
+                  toast('🔔 You have new notifications! Tap the bell to view.');
+                }
+              }
             }
           }
+          // Also evaluate 6 PM homework batch digest
+          await checkAndDispatchEveningHomeworkDigest(myChildren);
           sessionStorage.setItem('notif_shown_' + currentParent.id, '1');
         } catch(e) {}
       }, 1500);
@@ -237,19 +320,17 @@ async function loadChildren(v14 = false) {
     }
     let v18 = null;
     if (v16.length > 0) {
-      const { data, error } = await v1.from("students").select("id, name, roll, class, photo").in("id", v16);
+      const { data, error } = await v1.from("students").select("id, name, roll, class, photo, dob").in("id", v16);
       if (!error && data && data.length > 0) {
         v18 = data;
       }
     }
-    if (!v18 && (currentParent?.mobile || currentParent?.full_name)) {
-      let query = v1.from("students").select("id, name, roll, class, photo");
-      if (currentParent.mobile) {
-        query = query.eq("mobile", currentParent.mobile);
-      } else if (currentParent.full_name) {
-        query = query.ilike("parents", `%${currentParent.full_name}%`);
-      }
-      const { data } = await query;
+    if (!v18 && currentParent?.mobile) {
+      // Strictly match by verified parent mobile number only (never broad substring ilike on full_name)
+      const { data } = await v1
+        .from("students")
+        .select("id, name, roll, class, photo, dob")
+        .eq("mobile", String(currentParent.mobile).trim());
       if (data && data.length > 0) {
         v18 = data;
       }
@@ -321,6 +402,21 @@ async function fetchHomeroomTeacher(v23) {
 window.viewChild = async function (v34, v35 = true) {
   selectedChild = myChildren.find(v41 => v41.id === v34);
   if (!selectedChild) return;
+
+  if (typeof syncSessionToNative === "function" && currentParent && selectedChild) {
+    syncSessionToNative({
+      role: "parent",
+      userId: String(currentParent.id || ""),
+      studentId: String(selectedChild.id || ""),
+      studentName: String(selectedChild.name || ""),
+      studentClass: String(selectedChild.class || ""),
+      studentIds: JSON.stringify((myChildren || []).map(c => String(c.id || "")).filter(Boolean)),
+      studentClasses: JSON.stringify([...new Set((myChildren || []).map(c => String(c.class || "")).filter(Boolean))]),
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: SUPABASE_ANON_KEY
+    });
+  }
+
   if (v35) {
     history.pushState({
       level: 1,
@@ -332,7 +428,7 @@ window.viewChild = async function (v34, v35 = true) {
   const v36 = await fetchHomeroomTeacher(selectedChild.class);
   const v37 = v36 ? v36.full_name : "Not Assigned";
   window.currentHomeroomTeacher = v36;
-  document.getElementById("child-profile-header").innerHTML = "\n        <div class=\"card\" style=\"margin:1rem; background:linear-gradient(135deg, var(--primary), #4338ca); color:white; padding:1.5rem; border-radius:1.5rem; display:flex; align-items:center; gap:1.25rem;\">\n            <div style=\"width:64px; height:64px; background:rgba(255,255,255,0.2); border:2px solid white; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:2rem; font-weight:800; overflow:hidden;\">\n                " + (selectedChild.photo ? "<img src=\"" + selectedChild.photo + "\" style=\"width:100%; height:100%; object-fit:cover; object-position:top;\">" : "" + selectedChild.name.charAt(0)) + "\n            </div>\n            <div style=\"flex:1\">\n                <h2 style=\"margin:0; font-size:1.5rem;\">" + escapeHtml(selectedChild.name) + "</h2>\n                <p style=\"opacity:0.9; margin:0.25rem 0 0 0; font-size:0.85rem;\">Class " + escapeHtml(selectedChild.class) + " • Roll " + selectedChild.roll + "</p>\n                <div style=\"margin-top:0.75rem; padding-top:0.75rem; border-top:1px solid rgba(255,255,255,0.2); display:flex; align-items:center; gap:0.5rem; font-size:0.8rem;\">\n                    <i data-lucide=\"user-check\" style=\"width:14px; height:14px;\"></i>\n                    <span style=\"cursor: pointer;\" onclick=\"window.viewTeacherProfile()\">Homeroom Teacher: <strong style=\"text-decoration: underline;\">" + escapeHtml(v37) + "</strong></span>\n                </div>\n            </div>\n        </div>\n    ";
+  document.getElementById("child-profile-header").innerHTML = "\n        <div class=\"card\" style=\"margin:1rem; background:linear-gradient(135deg, var(--primary), #4338ca); color:white; padding:1.5rem; border-radius:1.5rem; display:flex; align-items:center; gap:1.25rem;\">\n            <div style=\"width:64px; height:64px; background:rgba(255,255,255,0.2); border:2px solid white; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:2rem; font-weight:800; overflow:hidden;\">\n                " + (selectedChild.photo ? "<img src=\"" + selectedChild.photo + "\" style=\"width:100%; height:100%; object-fit:cover; object-position:top;\">" : "" + selectedChild.name.charAt(0)) + "\n            </div>\n            <div style=\"flex:1\">\n                <h2 style=\"margin:0; font-size:1.5rem;\">" + escapeHtml(selectedChild.name) + "</h2>\n                <p style=\"color:rgba(255,255,255,0.92); opacity:0.95; margin:0.25rem 0 0 0; font-size:0.85rem;\">Class " + escapeHtml(selectedChild.class) + " • Roll " + selectedChild.roll + "</p>\n                <div style=\"margin-top:0.75rem; padding-top:0.75rem; border-top:1px solid rgba(255,255,255,0.2); display:flex; align-items:center; gap:0.5rem; font-size:0.8rem;\">\n                    <i data-lucide=\"user-check\" style=\"width:14px; height:14px;\"></i>\n                    <span style=\"cursor: pointer;\" onclick=\"window.viewTeacherProfile()\">Homeroom Teacher: <strong style=\"text-decoration: underline;\">" + escapeHtml(v37) + "</strong></span>\n                </div>\n            </div>\n        </div>\n    ";
   if (window.lucide) {
     lucide.createIcons();
   }
@@ -397,6 +493,7 @@ window.switchTab = function (v47, v48 = true) {
 };
 window.backToDashboard = function (v50 = true) {
   if (myChildren.length === 1) {
+    if (v50) toast("Only one enrolled child is linked to this account.");
     window.viewChild(myChildren[0].id, v50);
     return;
   }
@@ -421,8 +518,30 @@ function setupTabs() {
   });
 }
 async function loadTabContent() {
+  const myTabReqId = (window._parentTabReqId = (window._parentTabReqId || 0) + 1);
+  if (currentTab === "extraclasses") {
+    currentTab = "attendance";
+    window._parentAttMode = "extra";
+  }
+  const activeTabAtStart = currentTab;
+  const activeChildIdAtStart = selectedChild?.id || null;
   const v52 = document.getElementById("child-tab-content");
-  const v53 = "\n        <div class=\"view-header\" style=\"display:flex; align-items:center; gap:1rem; padding:1rem; background:white; position:sticky; top:0; z-index:100; border-bottom:1px solid #eee;\">\n            <button class=\"btn btn-ghost btn-icon\" onclick=\"window.closePageView()\">\n                <i data-lucide=\"arrow-left\"></i>\n            </button>\n            <h2 style=\"font-size:1.1rem; margin:0; text-transform:capitalize;\">" + currentTab + "</h2>\n        </div>\n    ";
+  const TAB_TITLES = {
+    attendance: "Attendance",
+    homework: "Homework",
+    lessonplans: "Lesson Plans",
+    marks: "Academic Marks",
+    cas: "CAS & Portfolio",
+    portfolios: "Student Portfolio",
+    messages: "Messages & Notices",
+    routine: "Class & Exam Routine",
+    leave: "Leave Application",
+    account: "Fees & Account",
+    receipts: "Receipts & Statement",
+    complaints: "Complaints"
+  };
+  const tabTitle = TAB_TITLES[currentTab] || currentTab;
+  const v53 = "\n        <div class=\"view-header no-print\" style=\"display:flex; align-items:center; gap:1rem; padding:1rem; background:white; position:sticky; top:0; z-index:100; border-bottom:1px solid #eee;\">\n            <button class=\"btn btn-ghost btn-icon\" onclick=\"window.closePageView()\">\n                <i data-lucide=\"arrow-left\"></i>\n            </button>\n            <h2 style=\"font-size:1.1rem; margin:0;\">" + escapeHtml(tabTitle) + "</h2>\n        </div>\n    ";
   v52.innerHTML = v53 + "<div class=\"spinner-wrap\"><div class=\"spinner\"></div></div>";
   try {
     let v54 = "";
@@ -450,6 +569,12 @@ async function loadTabContent() {
       v54 = await renderAccount();
     } else if (currentTab === "receipts") {
       v54 = await renderReceipts();
+    } else if (currentTab === "extraclasses") {
+      v54 = await renderParentExtraClasses();
+    }
+    // Abort stale async response if user switched tabs or children while loading (QA-39)
+    if (window._parentTabReqId !== myTabReqId || currentTab !== activeTabAtStart || (selectedChild?.id || null) !== activeChildIdAtStart) {
+      return;
     }
     v52.innerHTML = v53 + v54;
     if (currentTab === "leave") {
@@ -463,9 +588,11 @@ async function loadTabContent() {
       window.initNepaliDatePicker(".nepali-date-picker");
     }
   } catch (v56) {
+    if (window._parentTabReqId !== myTabReqId) return;
     v52.innerHTML = v53 + "<p class=\"error\" style=\"padding:2rem;text-align:center;\">Error loading records.</p>";
   }
 }
+window.loadTabContent = loadTabContent;
 window.closePageView = function () {
   document.getElementById("child-vertical-nav").style.display = "flex";
   document.getElementById("child-profile-header").style.display = "block";
@@ -488,6 +615,21 @@ window.closePageView = function () {
     }, "");
   }
 };
+
+window.portalHandleBack = function () {
+  const contentArea = document.getElementById("child-content-area");
+  const isFullscreen = contentArea && contentArea.classList.contains("full-screen-view");
+  if (isFullscreen) {
+    window.closePageView();
+    return true;
+  }
+  if (selectedChild && myChildren && myChildren.length > 1) {
+    window.backToDashboard(true);
+    return true;
+  }
+  return false;
+};
+
 window.addEventListener("popstate", v57 => {
   if (window.ignoreNextPopstate) {
     window.ignoreNextPopstate = false;
@@ -495,12 +637,14 @@ window.addEventListener("popstate", v57 => {
   }
   if (window.isModalTriggeredPopstate) {
     window.isModalTriggeredPopstate = false;
+    document.body.classList.remove("modal-open");
     return;
   }
   const v58 = document.getElementById("modal-overlay");
   if (v58 && v58.classList.contains("open")) {
     return;
   }
+  document.body.classList.remove("modal-open");
   const v59 = v57.state;
   if (!v59) {
     window.backToDashboard(false);
@@ -527,6 +671,23 @@ window.addEventListener("popstate", v57 => {
 });
 async function renderAttendance() {
   if (!selectedChild) return '<p style="padding:2rem;text-align:center;">No child selected.</p>';
+  const attMode = window._parentAttMode || 'regular';
+
+  const toggleHtml = `
+    <div style="display:flex; background:#e2e8f0; padding:4px; border-radius:12px; margin: 1rem 1rem 0.5rem 1rem; gap:4px;">
+      <button class="btn btn-sm" style="flex:1; border-radius:8px; font-weight:700; ${attMode === 'regular' ? 'background:#fff; color:var(--primary); box-shadow:0 1px 3px rgba(0,0,0,0.1);' : 'background:transparent; color:#64748b;'}" onclick="window._parentAttMode='regular'; window.loadTabContent();">
+        📋 Regular Attendance
+      </button>
+      <button class="btn btn-sm" style="flex:1; border-radius:8px; font-weight:700; ${attMode === 'extra' ? 'background:#d97706; color:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.1);' : 'background:transparent; color:#64748b;'}" onclick="window._parentAttMode='extra'; window.loadTabContent();">
+        ⚡ Extra Class Attendance
+      </button>
+    </div>
+  `;
+
+  if (attMode === 'extra') {
+    return toggleHtml + (await window.renderParentExtraAttendanceCards());
+  }
+
   const {
     data: v60
   } = await v1.from("attendance").select("*").eq("student_id", selectedChild.id).order("date", {
@@ -556,8 +717,566 @@ async function renderAttendance() {
     }
   });
   const v61 = uniqueAttendance;
-  return "\n        <div class=\"card\" style=\"margin:1rem; padding:0; overflow:hidden;\">\n            " + (v61.length ? v61.map(v62 => "\n                <div style=\"padding:1rem; border-bottom:1px solid #f1f5f9; display:flex; justify-content:space-between; align-items:center;\">\n                    <span style=\"font-weight:600;\">" + formatDateLabel(v62.date) + "</span>\n                    <span class=\"badge " + (v62.status === "P" ? "badge-success" : "badge-error") + "\" style=\"font-size:0.7rem;\">" + (v62.status === "P" ? "PRESENT" : "ABSENT") + "</span>\n                </div>\n            ").join("") : "<p style=\"padding:2rem; text-align:center; color:var(--text-muted);\">No records found.</p>") + "\n        </div>\n    ";
+  return toggleHtml + "\n        <div class=\"card\" style=\"margin:1rem; padding:0; overflow:hidden;\">\n            " + (v61.length ? v61.map(v62 => "\n                <div style=\"padding:1rem; border-bottom:1px solid #f1f5f9; display:flex; justify-content:space-between; align-items:center;\">\n                    <span style=\"font-weight:600;\">" + formatDateLabel(v62.date) + "</span>\n                    <span class=\"badge " + (v62.status === "P" ? "badge-success" : "badge-error") + "\" style=\"font-size:0.7rem;\">" + (v62.status === "P" ? "PRESENT" : "ABSENT") + "</span>\n                </div>\n            ").join("") : "<p style=\"padding:2rem; text-align:center; color:var(--text-muted);\">No records found.</p>") + "\n        </div>\n    ";
 }
+
+window.parentExtraSubTab = "sessions";
+
+window.switchParentExtraSubTab = function(subTab) {
+  window.parentExtraSubTab = subTab;
+  loadTabContent();
+};
+
+window.switchParentTestSeries = function(seriesTitle) {
+  window._selectedParentTestSeries = seriesTitle;
+  loadTabContent();
+};
+
+// ====================================================================
+// REUSABLE EXTRA CLASS RENDERERS FOR PARENT PORTAL
+// ====================================================================
+
+window.renderParentExtraAttendanceCards = async function() {
+  if (!selectedChild) return '<p style="padding:2rem;text-align:center;">No child selected.</p>';
+
+  let attList = [];
+  try {
+    const { data, error } = await v1
+      .from("extra_class_attendance")
+      .select("id, status, check_in_time, late_minutes, hw_status, remarks, created_at, extra_classes(id, class, subject, date, date_bs, start_time, end_time, topic, homework_task, teacher_id)")
+      .eq("student_id", selectedChild.id)
+      .order("created_at", { ascending: false })
+      .limit(30);
+    if (!error && data && data.length > 0) attList = data;
+  } catch (e) {
+    console.warn("Error loading extra class attendance for parent:", e);
+  }
+
+  // Fallback to local cache
+  if (!attList || attList.length === 0) {
+    try {
+      const cachedAtt = JSON.parse(localStorage.getItem("cache_extra_class_attendance") || "[]");
+      const myCached = cachedAtt.filter(r => String(r.student_id) === String(selectedChild.id));
+      if (myCached.length > 0) attList = myCached;
+    } catch(ce) {}
+  }
+
+  if (!attList || attList.length === 0) {
+    return `
+      <div class="card" style="margin:1rem; padding:3rem 1.5rem; text-align:center; border:1px dashed #cbd5e1; border-radius:16px;">
+        <div style="width:52px; height:52px; background:#fef3c7; color:#d97706; border-radius:16px; display:flex; align-items:center; justify-content:center; margin:0 auto 0.75rem;">
+          <i data-lucide="clock" style="width:26px; height:26px;"></i>
+        </div>
+        <h3 style="font-size:1.05rem; font-weight:800; color:#334155; margin:0 0 0.35rem 0;">No Extra Class Records Yet</h3>
+        <p style="font-size:0.85rem; color:#94a3b8; max-width:420px; margin:0 auto; line-height:1.5;">
+          When your child attends an extra morning or evening coaching class, exact arrival times, late minutes, and extra homework tracking will appear here.
+        </p>
+      </div>
+    `;
+  }
+
+  return `
+    <div style="display:flex; flex-direction:column; gap:1rem; margin:1rem;">
+      ${attList.map(r => {
+        const ec = r.extra_classes || {};
+        const isAbsent = r.status === 'A';
+        const isLate = r.status === 'L' || (r.late_minutes && r.late_minutes > 0);
+        const lateMins = r.late_minutes || 0;
+        const checkIn = r.check_in_time || "—";
+        const schedStart = ec.start_time || "06:30 AM";
+        const schedEnd = ec.end_time || "07:15 AM";
+        const dateStr = ec.date_bs || formatDateLabel(ec.date) || "Recent";
+
+        let statusBadge = "";
+        if (isAbsent) {
+          statusBadge = `<span class="badge" style="background:#fee2e2; color:#b91c1c; font-weight:800; font-size:0.75rem;"><i data-lucide="x-circle" style="width:12px; height:12px; margin-right:3px;"></i>ABSENT</span>`;
+        } else if (isLate) {
+          statusBadge = `<span class="badge" style="background:#ffedd5; color:#c2410c; font-weight:800; font-size:0.75rem;"><i data-lucide="clock" style="width:12px; height:12px; margin-right:3px;"></i>LATE BY ${lateMins} MINS</span>`;
+        } else {
+          statusBadge = `<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:800; font-size:0.75rem;"><i data-lucide="check-circle" style="width:12px; height:12px; margin-right:3px;"></i>PRESENT (ON TIME)</span>`;
+        }
+
+        let hwBadge = "";
+        if (r.hw_status === 'done') {
+          hwBadge = `<span class="badge" style="background:#dcfce7; color:#15803d; font-size:0.72rem; font-weight:700;">✅ HW Done</span>`;
+        } else if (r.hw_status === 'incomplete') {
+          hwBadge = `<span class="badge" style="background:#ffedd5; color:#c2410c; font-size:0.72rem; font-weight:700;">⚠️ HW Incomplete</span>`;
+        } else if (r.hw_status === 'missed') {
+          hwBadge = `<span class="badge" style="background:#fee2e2; color:#b91c1c; font-size:0.72rem; font-weight:700;">❌ HW Missed</span>`;
+        }
+
+        return `
+          <div class="card" style="padding:1.25rem; border-radius:16px; border:1px solid #e2e8f0; background:#fff; position:relative;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.75rem;">
+              <div>
+                <div style="font-size:0.75rem; color:#64748b; font-weight:700; text-transform:uppercase; margin-bottom:0.2rem;">
+                  ${escapeHtml(dateStr)} • Extra Class
+                </div>
+                <h3 style="font-size:1.15rem; font-weight:800; color:var(--primary); margin:0;">
+                  ${escapeHtml(ec.subject || "Extra Class")}
+                </h3>
+              </div>
+              <div>${statusBadge}</div>
+            </div>
+
+            <!-- Timings & Arrival Box -->
+            <div style="background:#f8fafc; padding:0.85rem 1rem; border-radius:12px; border:1px solid #edf2f7; margin-bottom:0.75rem; display:flex; flex-wrap:wrap; justify-content:space-between; gap:0.75rem; font-size:0.85rem;">
+              <div style="color:#475569;">
+                <span style="font-size:0.72rem; color:#94a3b8; text-transform:uppercase; font-weight:700; display:block;">Scheduled Timing</span>
+                <strong>${escapeHtml(schedStart)} – ${escapeHtml(schedEnd)}</strong>
+              </div>
+              ${!isAbsent ? `
+                <div style="color:${isLate ? '#c2410c' : '#15803d'};">
+                  <span style="font-size:0.72rem; color:#94a3b8; text-transform:uppercase; font-weight:700; display:block;">Student Arrival</span>
+                  <strong>${escapeHtml(checkIn)}</strong> ${isLate ? `<span style="font-size:0.75rem; font-weight:700;">(${lateMins}m late)</span>` : ''}
+                </div>
+              ` : `
+                <div style="color:#ef4444;">
+                  <span style="font-size:0.72rem; color:#94a3b8; text-transform:uppercase; font-weight:700; display:block;">Status</span>
+                  <strong>Missed Session</strong>
+                </div>
+              `}
+            </div>
+
+            <!-- Topic & Homework Details -->
+            ${ec.topic ? `
+              <div style="font-size:0.82rem; color:#334155; margin-bottom:0.4rem; display:flex; align-items:flex-start; gap:0.4rem;">
+                <i data-lucide="book-marked" style="width:14px; height:14px; color:#4f46e5; margin-top:2px; flex-shrink:0;"></i>
+                <span><strong>Topic Covered:</strong> ${escapeHtml(ec.topic)}</span>
+              </div>
+            ` : ''}
+
+            ${ec.homework_task ? `
+              <div style="font-size:0.82rem; color:#334155; margin-bottom:0.4rem; display:flex; align-items:flex-start; gap:0.4rem;">
+                <i data-lucide="pencil" style="width:14px; height:14px; color:#10b981; margin-top:2px; flex-shrink:0;"></i>
+                <div style="flex:1;">
+                  <span><strong>Homework Assigned:</strong> ${escapeHtml(ec.homework_task)}</span>
+                  ${hwBadge ? `<span style="margin-left:0.5rem;">${hwBadge}</span>` : ''}
+                </div>
+              </div>
+            ` : ''}
+
+            ${r.remarks ? `
+              <div style="font-size:0.78rem; color:#64748b; font-style:italic; margin-top:0.4rem; padding-top:0.4rem; border-top:1px dashed #edf2f7;">
+                <strong>Note:</strong> ${escapeHtml(r.remarks)}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+};
+
+window.renderParentExtraRoutineTable = async function() {
+  if (!selectedChild) return '<p style="padding:2rem;text-align:center;">No child selected.</p>';
+
+  let routines = [];
+  try {
+    const { data, error } = await v1
+      .from("extra_class_routines")
+      .select("*")
+      .eq("class", selectedChild.class)
+      .order("period_no");
+    if (!error && data && data.length > 0) routines = data;
+  } catch (e) {
+    console.warn("Routine fetch error:", e);
+  }
+
+  if (!routines || routines.length === 0) {
+    const cached = localStorage.getItem("cache_extra_class_routines_" + selectedChild.class);
+    if (cached) routines = JSON.parse(cached);
+  }
+
+  const daysList = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+  const hasRoutines = routines && routines.length > 0;
+
+  // Detect shifts
+  const shiftsPresent = [...new Set((routines || []).map(r => r.shift || "Morning"))];
+  if (shiftsPresent.length === 0) shiftsPresent.push("Morning");
+
+  return `
+    <div style="margin:1rem;">
+      <div style="margin-bottom:1rem;">
+        <h3 style="font-size:1.15rem; font-weight:800; color:var(--primary); margin:0;">
+          📅 Extra Class Routine (${escapeHtml(selectedChild.class)})
+        </h3>
+        <p style="font-size:0.75rem; color:#64748b; margin:2px 0 0 0;">
+          Flexible periods scheduled by school. Arrival attendance and lateness are recorded in Period 1.
+        </p>
+      </div>
+
+      ${hasRoutines ? shiftsPresent.map(shiftName => {
+        const shiftRoutines = routines.filter(r => (r.shift || "Morning") === shiftName);
+        const periodNos = [...new Set(shiftRoutines.map(r => Number(r.period_no)))].sort((a,b) => a - b);
+        if (periodNos.length === 0) return '';
+
+        return `
+          <div class="card" style="padding:1.25rem; border-radius:16px; border:1px solid #e2e8f0; background:#fff; margin-bottom:1.25rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; gap:0.5rem;">
+              <div style="display:flex; align-items:center; gap:0.5rem;">
+                <span style="font-size:1.1rem;">${shiftName === 'Evening' ? '🌙' : '☀️'}</span>
+                <strong style="font-size:0.95rem; color:#1e293b;">${escapeHtml(shiftName)} Extra Class Timetable</strong>
+              </div>
+              <span class="badge" style="background:#fef3c7; color:#92400e; font-weight:800; font-size:0.75rem;">
+                ${periodNos.length} Period${periodNos.length > 1 ? 's' : ''}
+              </span>
+            </div>
+
+            <div style="overflow-x:auto;">
+              <table style="width:100%; min-width:550px; border-collapse:collapse; font-size:0.82rem; margin-top:0.5rem;">
+                <thead>
+                  <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0; color:#475569; text-transform:uppercase; font-size:0.72rem;">
+                    <th style="padding:8px 10px; text-align:left; width:110px;">Day</th>
+                    ${periodNos.map(pNo => {
+                      const sampleSlot = shiftRoutines.find(r => Number(r.period_no) === pNo);
+                      return `
+                        <th style="padding:8px 10px; text-align:left;">
+                          <div style="display:flex; align-items:center; gap:4px;">
+                            <span>Period ${pNo}</span>
+                            ${pNo === 1 ? '<span class="badge" style="background:#fef3c7; color:#b45309; font-size:0.6rem; padding:1px 4px;">⚡ Arrival</span>' : ''}
+                          </div>
+                          ${sampleSlot ? `<div style="font-size:0.68rem; color:#64748b; font-weight:normal; text-transform:none;">${sampleSlot.start_time} – ${sampleSlot.end_time}</div>` : ''}
+                        </th>
+                      `;
+                    }).join("")}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${daysList.map((day, idx) => `
+                    <tr style="border-bottom:1px solid #f1f5f9; background:${idx % 2 === 0 ? '#fff' : '#fafafa'};">
+                      <td style="padding:8px 10px; font-weight:700; color:#1e293b;">${day}</td>
+                      ${periodNos.map(pNo => {
+                        const slot = shiftRoutines.find(r => r.day_of_week === day && Number(r.period_no) === pNo);
+                        return `
+                          <td style="padding:8px 10px;">
+                            ${slot ? `
+                              <strong style="color:${pNo === 1 ? 'var(--primary)' : '#0f172a'};">${escapeHtml(slot.subject)}</strong>
+                              <div style="font-size:0.7rem; color:#64748b;">${escapeHtml(slot.start_time)} – ${escapeHtml(slot.end_time)}</div>
+                            ` : '<span style="color:#94a3b8;">—</span>'}
+                          </td>
+                        `;
+                      }).join("")}
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }).join("") : `
+        <div class="card" style="padding:2rem 1rem; text-align:center; color:#94a3b8; border-radius:16px;">
+          <i data-lucide="calendar" style="width:36px; height:36px; margin-bottom:0.5rem; opacity:0.5;"></i>
+          <p style="margin:0; font-size:0.85rem;">No extra class routine published yet for ${escapeHtml(selectedChild.class)}.</p>
+        </div>
+      `}
+    </div>
+  `;
+};
+
+window.renderParentExtraMarksheetHtml = async function() {
+  if (!selectedChild) return '<p style="padding:2rem;text-align:center;">No child selected.</p>';
+
+  let testList = [];
+  try {
+    const { data, error } = await v1
+      .from("extra_class_test_results")
+      .select("id, marks_obtained, is_absent, remarks, created_at, extra_class_tests(id, class, subject, test_type, title, date, date_bs, full_marks, pass_marks)")
+      .eq("student_id", selectedChild.id)
+      .order("created_at", { ascending: false });
+    if (!error && data && data.length > 0) testList = data;
+  } catch (e) {
+    console.warn("Error loading test results for parent:", e);
+  }
+
+  // Fallback to local cache
+  if (!testList || testList.length === 0) {
+    try {
+      const cachedResults = JSON.parse(localStorage.getItem("cache_extra_class_test_results") || "[]");
+      const cachedTests = JSON.parse(localStorage.getItem("cache_extra_class_tests") || "[]");
+      const testsMap = {};
+      cachedTests.forEach(t => {
+        testsMap[t.id] = t;
+        const normKey = `${(t.class||"").toLowerCase()}_${(t.subject||"").toLowerCase()}_${(t.title||"").toLowerCase()}`;
+        testsMap[normKey] = t;
+      });
+      const myCached = cachedResults.filter(r => String(r.student_id) === String(selectedChild.id));
+      if (myCached.length > 0) {
+        testList = myCached.map(r => {
+          const normKey = `${(selectedChild.class||"").toLowerCase()}_${(r.subject||"").toLowerCase()}_${(r.test_title||"").toLowerCase()}`;
+          const matchedTest = testsMap[r.test_id] || testsMap[normKey];
+
+          const testSub = r.subject || matchedTest?.subject || "Mathematics";
+          let refFm = 100;
+          if (typeof getSubjectFullMarks === "function" || window.getSubjectFullMarks) {
+            const fn = (typeof getSubjectFullMarks === "function") ? getSubjectFullMarks : window.getSubjectFullMarks;
+            const fmObj = fn(testSub, selectedChild.class);
+            refFm = (typeof fmObj === 'object' ? ((fmObj.thFull || 0) + (fmObj.prFull || 0)) : parseFloat(fmObj)) || 100;
+          }
+          const refPm = Math.ceil(refFm * 0.35);
+
+          return {
+            ...r,
+            extra_class_tests: matchedTest || {
+              id: r.test_id,
+              class: selectedChild.class,
+              subject: testSub,
+              title: r.test_title || "First Friday Saturday Test",
+              full_marks: r.full_marks || refFm,
+              pass_marks: r.pass_marks || refPm,
+              date_bs: r.date_bs || getLocalToday()
+            }
+          };
+        });
+      }
+    } catch(ce) {}
+  }
+
+  if (!testList || testList.length === 0) {
+    return `
+      <div class="card" style="margin:1rem; padding:3rem 1.5rem; text-align:center; border:1px dashed #cbd5e1; border-radius:16px;">
+        <div style="width:52px; height:52px; background:#fae8ff; color:#a855f7; border-radius:16px; display:flex; align-items:center; justify-content:center; margin:0 auto 0.75rem;">
+          <i data-lucide="award" style="width:26px; height:26px;"></i>
+        </div>
+        <h3 style="font-size:1.05rem; font-weight:800; color:#334155; margin:0 0 0.35rem 0;">No Weekend Test Marksheets Yet</h3>
+        <p style="font-size:0.85rem; color:#94a3b8; max-width:420px; margin:0 auto; line-height:1.5;">
+          Friday and Saturday weekly test evaluations scored by extra class subject teachers (e.g. <strong>First Friday Saturday Test</strong>) will appear here formatted as an official report card marksheet.
+        </p>
+      </div>
+    `;
+  }
+
+  // Extract unique test series headings
+  const seriesSet = new Set();
+  testList.forEach(r => {
+    const title = r.extra_class_tests?.title || "First Friday Saturday Test";
+    seriesSet.add(title);
+  });
+  const seriesList = Array.from(seriesSet);
+  const activeSeries = window._selectedParentTestSeries || seriesList[0] || "First Friday Saturday Test";
+  if (!window._selectedParentTestSeries) window._selectedParentTestSeries = activeSeries;
+
+  // Filter test results for this series
+  const seriesResults = testList.filter(r => (r.extra_class_tests?.title || "First Friday Saturday Test") === activeSeries);
+
+  // Build calculations for the terminal-style marksheet
+  let totalFm = 0;
+  let totalPm = 0;
+  let totalObtained = 0;
+  let totalGradePoints = 0;
+  let countTotal = seriesResults.length;
+  let allPassed = true;
+
+  const rowsHtml = seriesResults.map((r, idx) => {
+    const t = r.extra_class_tests || {};
+    const testSub = r.subject || t.subject || "Mathematics";
+    let refFm = 100;
+    if (typeof getSubjectFullMarks === "function" || window.getSubjectFullMarks) {
+      const fn = (typeof getSubjectFullMarks === "function") ? getSubjectFullMarks : window.getSubjectFullMarks;
+      const fmObj = fn(testSub, selectedChild.class);
+      refFm = (typeof fmObj === 'object' ? ((fmObj.thFull || 0) + (fmObj.prFull || 0)) : parseFloat(fmObj)) || 100;
+    }
+    const refPm = Math.ceil(refFm * 0.35);
+
+    const fm = Number(t.full_marks || r.full_marks || refFm);
+    const pm = Number(t.pass_marks || r.pass_marks || refPm);
+    const isAbs = !!r.is_absent;
+    const marks = isAbs ? 0 : Number(r.marks_obtained || 0);
+    totalFm += fm;
+    totalPm += pm;
+    totalObtained += marks;
+
+    const pct = isAbs ? 0 : Math.round((marks / fm) * 100);
+    let grade = "NG";
+    let gp = 0.0;
+    if (!isAbs) {
+      if (pct >= 90) { grade = "A+"; gp = 4.0; }
+      else if (pct >= 80) { grade = "A"; gp = 3.6; }
+      else if (pct >= 70) { grade = "B+"; gp = 3.2; }
+      else if (pct >= 60) { grade = "B"; gp = 2.8; }
+      else if (pct >= 50) { grade = "C+"; gp = 2.4; }
+      else if (pct >= 40) { grade = "C"; gp = 2.0; }
+      else if (pct >= 35) { grade = "D"; gp = 1.6; }
+      else { grade = "NG"; gp = 0.0; }
+    }
+    totalGradePoints += gp;
+
+    const passed = !isAbs && marks >= pm;
+    if (!passed) allPassed = false;
+
+    return `
+      <tr style="border-bottom:1px solid #e2e8f0;">
+        <td style="padding:10px; text-align:center; font-weight:600;">${idx + 1}</td>
+        <td style="padding:10px 12px; font-weight:700; color:#1e293b;">${escapeHtml(t.subject || "Subject")}</td>
+        <td style="padding:10px; text-align:center;">${fm}</td>
+        <td style="padding:10px; text-align:center;">${pm}</td>
+        <td style="padding:10px; text-align:center; font-weight:800; color:var(--primary); font-size:0.95rem;">
+          ${isAbs ? '<span style="color:#ef4444;">ABS</span>' : marks}
+        </td>
+        <td style="padding:10px; text-align:center; font-weight:800;">
+          <span class="badge" style="background:${grade === 'A+' || grade === 'A' ? '#dcfce7' : grade === 'NG' ? '#fee2e2' : '#e0e7ff'}; color:${grade === 'A+' || grade === 'A' ? '#15803d' : grade === 'NG' ? '#b91c1c' : '#4338ca'}; font-weight:800;">
+            ${grade}
+          </span>
+        </td>
+        <td style="padding:10px; text-align:center; font-weight:700;">${gp.toFixed(1)}</td>
+        <td style="padding:10px 12px; font-size:0.78rem; color:#64748b; font-style:italic;">${escapeHtml(r.remarks || "—")}</td>
+      </tr>
+    `;
+  }).join("");
+
+  const overallPct = totalFm > 0 ? ((totalObtained / totalFm) * 100).toFixed(1) : 0;
+  const overallGpa = countTotal > 0 ? (totalGradePoints / countTotal).toFixed(2) : "0.00";
+  let overallGrade = "NG";
+  if (overallPct >= 90) overallGrade = "A+";
+  else if (overallPct >= 80) overallGrade = "A";
+  else if (overallPct >= 70) overallGrade = "B+";
+  else if (overallPct >= 60) overallGrade = "B";
+  else if (overallPct >= 50) overallGrade = "C+";
+  else if (overallPct >= 40) overallGrade = "C";
+  else if (overallPct >= 35) overallGrade = "D";
+
+  return `
+    <div style="margin:1rem;">
+      <!-- Series Selector Filter -->
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;" class="no-print">
+        <div>
+          <label class="form-label" style="font-size:0.75rem; text-transform:uppercase; font-weight:700; color:#64748b;">Select Weekend Test Series</label>
+          <select class="form-input" style="font-weight:700; color:var(--primary); min-width:260px;" onchange="window.switchParentTestSeries(this.value)">
+            ${seriesList.map(s => `<option value="${escapeHtml(s)}" ${s === activeSeries ? 'selected' : ''}>${escapeHtml(s)}</option>`).join("")}
+          </select>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="window.print()" style="font-size:0.8rem; font-weight:700;">
+          <i data-lucide="printer" style="width:14px; height:14px; margin-right:4px;"></i> Print / PDF Marksheet
+        </button>
+      </div>
+
+      <!-- Official Report Card Marksheet Container -->
+      <div class="card marksheet-card" style="background:#fff; border:2px solid #cbd5e1; border-radius:16px; padding:1.5rem; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05);">
+        <!-- School Header Banner -->
+        <div style="text-align:center; border-bottom:2px solid var(--primary); padding-bottom:0.75rem; margin-bottom:1rem;">
+          <div style="display:flex; align-items:center; justify-content:center; gap:0.75rem; margin-bottom:0.35rem;">
+            <img src="logo.png" style="width:48px; height:48px; object-fit:contain;" onerror="this.style.display='none'">
+            <div>
+              <h2 style="font-size:1.2rem; font-weight:900; color:var(--primary); margin:0; letter-spacing:0.02em;">HOLY GARDEN ENGLISH SECONDARY SCHOOL</h2>
+              <p style="font-size:0.72rem; color:#64748b; margin:2px 0 0 0; font-weight:600;">Byasi, Bhaktapur-2, Nepal • Estd: 1998</p>
+            </div>
+          </div>
+          <div style="display:inline-block; background:#fef3c7; border:1px solid #fde68a; color:#92400e; padding:4px 16px; border-radius:20px; font-size:0.82rem; font-weight:800; text-transform:uppercase; margin-top:0.35rem;">
+            ⚡ ${escapeHtml(activeSeries.toUpperCase())} — REPORT CARD
+          </div>
+        </div>
+
+        <!-- Student Info Strip -->
+        <div style="background:#f8fafc; border-radius:10px; padding:0.75rem 1rem; margin-bottom:1rem; display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:0.5rem; font-size:0.82rem; border:1px solid #edf2f7;">
+          <div><span style="color:#64748b;">Student:</span> <strong>${escapeHtml(selectedChild.name)}</strong></div>
+          <div><span style="color:#64748b;">Class:</span> <strong>${escapeHtml(selectedChild.class)}</strong></div>
+          <div><span style="color:#64748b;">Roll No:</span> <strong>${escapeHtml(selectedChild.roll || "—")}</strong></div>
+          <div><span style="color:#64748b;">Date:</span> <strong>${escapeHtml(seriesResults[0]?.extra_class_tests?.date_bs || seriesResults[0]?.extra_class_tests?.date || "—")}</strong></div>
+        </div>
+
+        <!-- Mark Ledger Table -->
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; font-size:0.82rem; margin-bottom:1rem;">
+            <thead>
+              <tr style="background:#f1f5f9; color:#475569; border-bottom:2px solid #cbd5e1; font-size:0.75rem; text-transform:uppercase;">
+                <th style="padding:10px; text-align:center; width:40px;">S.N.</th>
+                <th style="padding:10px 12px; text-align:left;">Extra Class Subject</th>
+                <th style="padding:10px; text-align:center;">FM</th>
+                <th style="padding:10px; text-align:center;">PM</th>
+                <th style="padding:10px; text-align:center;">Obtained</th>
+                <th style="padding:10px; text-align:center;">Grade</th>
+                <th style="padding:10px; text-align:center;">GP</th>
+                <th style="padding:10px 12px; text-align:left;">Teacher Remarks</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Summary Score Card Strip -->
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; font-size:0.85rem;">
+          <div>
+            <span style="color:#64748b; font-size:0.75rem; text-transform:uppercase; font-weight:700; display:block;">Total Marks</span>
+            <strong style="font-size:1.15rem; color:var(--primary);">${totalObtained} / ${totalFm}</strong>
+            <span style="color:#64748b; margin-left:0.25rem;">(${overallPct}%)</span>
+          </div>
+          <div>
+            <span style="color:#64748b; font-size:0.75rem; text-transform:uppercase; font-weight:700; display:block;">Overall Performance</span>
+            <strong style="font-size:1.15rem; color:#10b981;">GPA ${overallGpa}</strong>
+            <span class="badge" style="background:#dcfce7; color:#15803d; font-weight:800; margin-left:0.35rem;">Grade ${overallGrade}</span>
+          </div>
+          <div style="text-align:right;">
+            <span style="color:#64748b; font-size:0.75rem; text-transform:uppercase; font-weight:700; display:block;">Evaluation Status</span>
+            ${allPassed ? `
+              <span class="badge" style="background:#dcfce7; color:#15803d; font-weight:800; font-size:0.85rem; padding:4px 10px;">
+                PASSED ✓
+              </span>
+            ` : `
+              <span class="badge" style="background:#fee2e2; color:#b91c1c; font-weight:800; font-size:0.85rem; padding:4px 10px;">
+                NEEDS PRACTICE
+              </span>
+            `}
+          </div>
+        </div>
+        ${seriesList.length > 1 ? `
+          <div class="no-print" style="margin-top:1.25rem; padding:1rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px;">
+            <div style="font-size:0.78rem; font-weight:800; color:var(--primary); text-transform:uppercase; margin-bottom:0.65rem;">📈 Test Series Progress Trend</div>
+            <div style="display:flex; flex-direction:column; gap:0.5rem;">
+              ${seriesList.slice(0, 6).reverse().map(sTitle => {
+                const sItems = testList.filter(r => (r.extra_class_tests?.title || "First Friday Saturday Test") === sTitle);
+                const sFm = sItems.reduce((acc, r) => acc + Number(r.extra_class_tests?.full_marks || r.full_marks || 25), 0);
+                const sObt = sItems.reduce((acc, r) => acc + (r.is_absent ? 0 : Number(r.marks_obtained || 0)), 0);
+                const sPct = sFm > 0 ? Math.round((sObt / sFm) * 100) : 0;
+                const barColor = sPct >= 80 ? "#16a34a" : sPct >= 50 ? "#4f46e5" : "#dc2626";
+                return `
+                  <div>
+                    <div style="display:flex; justify-content:space-between; font-size:0.76rem; margin-bottom:2px;">
+                      <span style="font-weight:700; color:#334155;">${escapeHtml(sTitle)}</span>
+                      <strong style="color:${barColor};">${sPct}% (${sObt}/${sFm})</strong>
+                    </div>
+                    <div style="height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden;">
+                      <div style="height:100%; width:${Math.min(100, sPct)}%; background:${barColor}; border-radius:999px;"></div>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    </div>
+  `;
+};
+
+async function renderParentExtraClasses() {
+  if (!selectedChild) return '<p style="padding:2rem;text-align:center;">No child selected.</p>';
+  const subTab = window.parentExtraSubTab || "sessions";
+
+  const subNavHtml = `
+    <div style="display:flex; gap:0.5rem; margin:1rem; border-bottom:2px solid #edf2f7; padding-bottom:0.75rem; overflow-x:auto;">
+      <button class="btn btn-sm" onclick="window.switchParentExtraSubTab('sessions')" style="background:${subTab === 'sessions' ? 'var(--primary)' : '#f1f5f9'}; color:${subTab === 'sessions' ? '#fff' : '#475569'}; font-weight:700; border-radius:10px; padding:0.5rem 0.85rem; white-space:nowrap;">
+        <i data-lucide="clock" style="width:14px; height:14px; margin-right:4px;"></i> ⏱️ Attendance & HW
+      </button>
+      <button class="btn btn-sm" onclick="window.switchParentExtraSubTab('routine')" style="background:${subTab === 'routine' ? 'var(--primary)' : '#f1f5f9'}; color:${subTab === 'routine' ? '#fff' : '#475569'}; font-weight:700; border-radius:10px; padding:0.5rem 0.85rem; white-space:nowrap;">
+        <i data-lucide="calendar" style="width:14px; height:14px; margin-right:4px;"></i> 📅 Extra Routine (45m)
+      </button>
+      <button class="btn btn-sm" onclick="window.switchParentExtraSubTab('tests')" style="background:${subTab === 'tests' ? 'var(--primary)' : '#f1f5f9'}; color:${subTab === 'tests' ? '#fff' : '#475569'}; font-weight:700; border-radius:10px; padding:0.5rem 0.85rem; white-space:nowrap;">
+        <i data-lucide="award" style="width:14px; height:14px; margin-right:4px;"></i> 📝 Friday/Saturday Tests
+      </button>
+    </div>
+  `;
+
+  if (subTab === "sessions") {
+    return subNavHtml + (await window.renderParentExtraAttendanceCards());
+  } else if (subTab === "routine") {
+    return subNavHtml + (await window.renderParentExtraRoutineTable());
+  } else {
+    return subNavHtml + (await window.renderParentExtraMarksheetHtml());
+  }
+}
+
 async function renderHomework(searchBsDate = null) {
   if (!selectedChild) return '<p style="padding:2rem;text-align:center;">No child selected.</p>';
   const todayBs = getLocalToday();
@@ -651,14 +1370,28 @@ async function renderHomework(searchBsDate = null) {
         INCOMPLETE: "#f59e0b",
         "NOT TRACKED": "#94a3b8"
       };
-      const v87 = v86[v85.toUpperCase()] || "#94a3b8";
+      const isExtraClassHw = v83.subject && (v83.subject.includes("Extra Class") || v83.subject.startsWith("⚡"));
+      const v87 = isExtraClassHw ? "#d97706" : (v86[v85.toUpperCase()] || "#94a3b8");
       const v88 = v83.teacher_id ? v75[v83.teacher_id] || null : null;
-      return "\n                <div class=\"card\" style=\"padding:1rem; margin-bottom:0.75rem; border-left:4px solid " + (v84 ? v87 : "var(--primary)") + "\">\n                    <div style=\"display:flex; justify-content:space-between; align-items:flex-start;\">\n                        <h4 style=\"margin:0; color:var(--text-main);\">" + escapeHtml(v83.subject) + "</h4>\n                        " + (v84 ? "<span style=\"font-size:0.65rem; font-weight:800; color:" + v87 + "; background:" + v87 + "11; padding:2px 6px; border-radius:4px; border:1px solid " + v87 + "33;\">" + v85 + "</span>" : "") + "\n                    </div>\n                    <p style=\"font-size:0.85rem; color:var(--text-muted); margin:0.5rem 0;\">" + escapeHtml(v83.task) + "</p>\n                    <div style=\"font-size:0.7rem; color:var(--text-muted); font-weight:600;\">Due: " + window.formatDateLabel(v83.due || v83.date) + "</div>\n                    " + (v88 ? "<div style=\"display:flex;align-items:center;gap:0.3rem;margin-top:0.4rem;font-size:0.68rem;color:var(--text-muted);\"><i data-lucide=\"user\" style=\"width:11px;height:11px;flex-shrink:0;\"></i><span>Assigned by <strong>" + escapeHtml(v88) + "</strong></span></div>" : "") + "\n                </div>";
+      return `
+        <div class="card" style="padding:1rem; margin-bottom:0.75rem; border-left:${isExtraClassHw ? '4.5px solid #f59e0b' : (v84 ? '4px solid ' + v87 : '4px solid var(--primary)')}; position:relative;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
+            <h4 style="margin:0; color:var(--text-main); font-weight:700;">${escapeHtml(v83.subject)}</h4>
+            <div style="display:flex; gap:0.35rem; align-items:center;">
+              ${isExtraClassHw ? `<span class="badge" style="background:#fef3c7; color:#92400e; font-size:0.65rem; font-weight:800; padding:2px 8px; border-radius:12px; border:1px solid #fde68a;">⚡ Extra Class</span>` : ''}
+              ${v84 ? `<span style="font-size:0.65rem; font-weight:800; color:${v87}; background:${v87}11; padding:2px 6px; border-radius:4px; border:1px solid ${v87}33;">${v85}</span>` : ''}
+            </div>
+          </div>
+          <p style="font-size:0.85rem; color:var(--text-muted); margin:0.5rem 0;">${escapeHtml(v83.task)}</p>
+          <div style="font-size:0.7rem; color:var(--text-muted); font-weight:600;">Due: ${window.formatDateLabel(v83.due || v83.date)}</div>
+          ${v88 ? `<div style="display:flex;align-items:center;gap:0.3rem;margin-top:0.4rem;font-size:0.68rem;color:var(--text-muted);"><i data-lucide="user" style="width:11px;height:11px;flex-shrink:0;"></i><span>Assigned by <strong>${escapeHtml(v88)}</strong></span></div>` : ''}
+        </div>
+      `;
     };
 
     const pastLabelStr = targetPastBsDate === yesterdayBs ? `Yesterday (${yesterdayBs} BS)` : `${targetPastBsDate} BS`;
 
-    return "\n            <div style=\"padding:1rem;\">\n                <h3 style=\"font-size:0.9rem; color:var(--primary); margin-bottom:1rem; display:flex; align-items:center; gap:0.5rem;\">\n                    <i data-lucide=\"calendar-days\" style=\"width:18px;\"></i> Today's Assignments\n                </h3>\n                " + (v76.length ? v76.map(v89 => v78(v89, false)).join("") : "<p style=\"font-size:0.85rem; color:var(--text-muted); padding:1rem; text-align:center; background:#f8fafc; border-radius:1rem;\">No homework assigned today.</p>") + "\n\n                <div style=\"margin-top:2rem; padding-top:1.5rem; border-top:1px solid #eee;\">\n                    <div style=\"display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;\">\n                        <h3 style=\"font-size:0.9rem; color:var(--text-main); margin:0;\">Past Records</h3>\n                        <input type=\"text\" id=\"hw-past-date-search\" class=\"form-input nepali-date-picker\" value=\"" + targetPastBsDate + "\" placeholder=\"YYYY-MM-DD (BS)\" readonly style=\"padding:0.35rem 0.5rem; font-size:0.78rem; border-radius:8px; border:1px solid #cbd5e1; width:140px; background:#ffffff; text-align:center; cursor:pointer;\" onchange=\"window.searchPastHomework(this.value)\">\n                    </div>\n                    <p style=\"font-size:0.75rem; color:var(--text-muted); margin:0 0 1rem 0; font-weight:600;\">Showing past records for: <strong style=\"color:var(--primary);\">" + pastLabelStr + "</strong></p>\n                    \n                    " + (v77.length ? v77.map(v90 => v78(v90, true)).join("") : "<p style=\"font-size:0.85rem; color:var(--text-muted); text-align:center; padding:1rem; background:#f8fafc; border-radius:1rem;\">No homework records found for " + pastLabelStr + ".</p>") + "\n                </div>\n            </div>\n        ";
+    return "\n            <div style=\"padding:1rem;\">\n                <h3 style=\"font-size:0.9rem; color:var(--primary); margin-bottom:1rem; display:flex; align-items:center; gap:0.5rem;\">\n                    <i data-lucide=\"calendar-days\" style=\"width:18px;\"></i> Today's Assignments\n                </h3>\n                " + (v76.length ? v76.map(v89 => v78(v89, false)).join("") : "<p style=\"font-size:0.85rem; color:var(--text-muted); padding:1rem; text-align:center; background:#f8fafc; border-radius:1rem;\">No homework assigned today.</p>") + "\n\n                <div style=\"margin-top:2rem; padding-top:1.5rem; border-top:1px solid #eee;\">\n                    <div style=\"display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;\">\n                        <h3 style=\"font-size:0.9rem; color:var(--text-main); margin:0;\">Past Records</h3>\n                        <input type=\"text\" id=\"hw-past-date-search\" class=\"form-input nepali-date-picker\" value=\"" + targetPastBsDate + "\" placeholder=\"YYYY-MM-DD (BS)\" style=\"padding:0.35rem 0.5rem; font-size:0.78rem; border-radius:8px; border:1px solid #cbd5e1; width:140px; background:#ffffff; text-align:center; cursor:text;\" onchange=\"window.searchPastHomework(this.value)\">\n                    </div>\n                    <p style=\"font-size:0.75rem; color:var(--text-muted); margin:0 0 1rem 0; font-weight:600;\">Showing past records for: <strong style=\"color:var(--primary);\">" + pastLabelStr + "</strong></p>\n                    \n                    " + (v77.length ? v77.map(v90 => v78(v90, true)).join("") : "<p style=\"font-size:0.85rem; color:var(--text-muted); text-align:center; padding:1rem; background:#f8fafc; border-radius:1rem;\">No homework records found for " + pastLabelStr + ".</p>") + "\n                </div>\n            </div>\n        ";
   } catch (v91) {
     console.error("renderHomework error:", v91);
     return "<p class=\"error\">Failed to load homework records. " + (v91.message || v91) + "</p>";
@@ -688,20 +1421,43 @@ async function renderMarks(v96 = null) {
   if (!currentParent.can_view_marks) {
     return "\n            <div style=\"padding:3rem 2rem; text-align:center;\">\n                <div style=\"width:56px; height:56px; background:#fff7ed; border:1px solid #fed7aa; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 1.25rem;\">\n                    <i data-lucide=\"lock\" style=\"width:24px; height:24px; color:#c2410c;\"></i>\n                </div>\n                <h3 style=\"font-weight:800; color:#4338ca; margin:0 0 0.5rem 0;\">Exam Marks Locked</h3>\n                <p style=\"font-size:0.8rem; color:var(--text-muted); max-width:280px; margin:0 auto; line-height:1.4;\">\n                    Your child's assessment marks have not been released yet or access is restricted for this account.\n                </p>\n            </div>\n        ";
   }
+
+  const marksMode = window._parentMarksMode || 'terminal';
+  const toggleHtml = `
+    <div style="display:flex; background:#e2e8f0; padding:4px; border-radius:12px; margin: 1rem 1rem 0.5rem 1rem; gap:4px;" class="no-print">
+      <button class="btn btn-sm" style="flex:1; border-radius:8px; font-weight:700; ${marksMode === 'terminal' ? 'background:#fff; color:var(--primary); box-shadow:0 1px 3px rgba(0,0,0,0.1);' : 'background:transparent; color:#64748b;'}" onclick="window._parentMarksMode='terminal'; window.loadTabContent();">
+        📊 Terminal Examinations
+      </button>
+      <button class="btn btn-sm" style="flex:1; border-radius:8px; font-weight:700; ${marksMode === 'extra_tests' ? 'background:#d97706; color:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.1);' : 'background:transparent; color:#64748b;'}" onclick="window._parentMarksMode='extra_tests'; window.loadTabContent();">
+        ⚡ Friday & Saturday Tests
+      </button>
+    </div>
+  `;
+
+  if (marksMode === 'extra_tests') {
+    return toggleHtml + (await window.renderParentExtraMarksheetHtml());
+  }
+
   if (!window.subjectsDb || !window.subjectsDb.length) {
     try {
       const { data: sDb } = await v1.from("subjects").select("*");
       if (sDb) window.subjectsDb = sDb;
     } catch (e) {}
   }
+  // Strictly query by verified student ID (never mix numeric roll number into student_id filter)
+  const idList = [selectedChild.id];
+  if (selectedChild.student_id && String(selectedChild.student_id) !== String(selectedChild.id)) {
+    idList.push(selectedChild.student_id);
+  }
+
   const {
     data: v97
-  } = await v1.from("marks").select("*").eq("student_id", selectedChild.id).order("updated_at", { ascending: false });
+  } = await v1.from("marks").select("term, subject, value, theory_marks, practical_marks, th_credit_hour, pr_credit_hour, th_full, pr_full").in("student_id", idList).order("updated_at", { ascending: false });
   const {
     data: v98
-  } = await v1.from("student_practical_marks").select("*").eq("student_id", selectedChild.id).order("updated_at", { ascending: false });
+  } = await v1.from("student_practical_marks").select("*").in("student_id", idList).order("updated_at", { ascending: false });
   if ((!v97 || !v97.length) && (!v98 || !v98.length)) {
-    return "<p style=\"padding:2rem; text-align:center;\">Marks not released.</p>";
+    return toggleHtml + "<p style=\"padding:2rem; text-align:center;\">Marks not released.</p>";
   }
   const termOrder = [];
   const addTerm = (t) => {
@@ -717,7 +1473,12 @@ async function renderMarks(v96 = null) {
 
   let termMarks = (v97 || []).filter(v108 => window.isTermMatch ? window.isTermMatch(v108.term, v101) : v108.term === v101);
   const gpaPush = termMarks.find(v => v.subject && v.subject.startsWith('FINAL_GPA_'));
-  termMarks = termMarks.filter(v => !(v.subject && v.subject.startsWith('FINAL_GPA_')));
+  termMarks = termMarks.filter(v => !(v.subject && (
+    v.subject.startsWith('FINAL_GPA_') ||
+    v.subject.startsWith('META_') ||
+    v.subject.startsWith('ISSUE_DATE_') ||
+    v.subject.startsWith('TERM_ISSUE_DATE_')
+  )));
 
   const selTermLower = (v101 || "").toLowerCase().trim();
   const termPractical = (v98 || []).filter(p => {
@@ -727,33 +1488,37 @@ async function renderMarks(v96 = null) {
 
   const subjectMap = new Map();
   termMarks.forEach(m => {
-    const normName = window.normalizeSubjectName ? window.normalizeSubjectName(m.subject) : m.subject;
+    const normName = window.normalizeSubjectName ? window.normalizeSubjectName(m.subject, selectedChild?.class) : m.subject;
     const key = normName.toLowerCase().trim();
     if (!subjectMap.has(key)) {
-      subjectMap.set(key, { subject: normName, markRow: m });
+      subjectMap.set(key, { subject: normName, markRow: { ...m, subject: normName } });
     } else {
       const existing = subjectMap.get(key);
       const existingScore = parseFloat(existing.markRow.theory_marks !== undefined && existing.markRow.theory_marks !== null ? existing.markRow.theory_marks : (existing.markRow.value || 0));
       const newScore = parseFloat(m.theory_marks !== undefined && m.theory_marks !== null ? m.theory_marks : (m.value || 0));
-      if (newScore >= existingScore) {
-        subjectMap.set(key, { subject: normName, markRow: m });
+      if (m.subject.toLowerCase().includes('skills') || m.subject.toLowerCase().includes('creative') || newScore >= existingScore) {
+        subjectMap.set(key, { subject: normName, markRow: { ...m, subject: normName } });
       }
     }
   });
 
   termPractical.forEach(p => {
+    const pScore = parseFloat(p.total_practical_score || 0);
     const pSubName = window.subjectsDb?.find(sub => String(sub.id) === String(p.subject_id))?.name || p.subject_id;
-    const normName = window.normalizeSubjectName ? window.normalizeSubjectName(pSubName) : pSubName;
+    const normName = window.normalizeSubjectName ? window.normalizeSubjectName(pSubName, selectedChild?.class) : pSubName;
     const key = normName.toLowerCase().trim();
     if (!subjectMap.has(key)) {
-      subjectMap.set(key, {
-        subject: normName,
-        markRow: { subject: normName, term: v101, value: 0, theory_marks: 0, practical_marks: p.total_practical_score, _prSet: true }
-      });
+      if (pScore > 0) {
+        subjectMap.set(key, {
+          subject: normName,
+          markRow: { subject: normName, term: v101, value: 0, theory_marks: 0, practical_marks: pScore, _prSet: true }
+        });
+      }
     } else {
       const existing = subjectMap.get(key);
-      if (!existing.markRow._prSet) {
-        existing.markRow.practical_marks = p.total_practical_score;
+      const curPr = parseFloat(existing.markRow.practical_marks || 0);
+      if (pScore > 0 && !existing.markRow._prSet && curPr === 0) {
+        existing.markRow.practical_marks = pScore;
         existing.markRow._prSet = true;
       }
     }
@@ -761,332 +1526,131 @@ async function renderMarks(v96 = null) {
 
   let v102 = Array.from(subjectMap.values()).map(item => item.markRow);
   if (window.sortSubjectsByStandardOrder) {
-      v102 = window.sortSubjectsByStandardOrder(v102);
+      v102 = window.sortSubjectsByStandardOrder(v102, selectedChild?.class);
   }
 
-    // ─── Subject config helpers: delegate to CDC_PRESETS-based shared.js functions ───
-
-    function getFallbackSubjectConfig(subjectName, cls) {
-        // Use CDC_PRESETS lookup from shared.js (window.getCDCSubjectPreset)
-        if (window.getCDCSubjectPreset) {
-            const preset = window.getCDCSubjectPreset(subjectName, cls);
-            if (preset) {
-                return {
-                    thFull: preset.thFM,
-                    prFull: preset.prFM,
-                    creditHour: preset.thCH + preset.prCH,
-                    thCreditHour: preset.thCH,
-                    prCreditHour: preset.prCH
-                };
-            }
-        }
-        // Fallback defaults
-        const sub = (subjectName || '').toLowerCase().trim();
-        if (sub.includes('drawing') || sub.includes('moral') || sub.includes('gk') || sub.includes('g.k') ||
-            sub.includes('rhyme') || sub.includes('hygiene') || sub.includes('oral') || sub.includes('local') || sub === 'lc' ||
-            sub.includes('computer')) {
-            return { thFull: 50, prFull: 0, creditHour: 2, thCreditHour: 2, prCreditHour: 0 };
-        }
-        return { thFull: 75, prFull: 25, creditHour: 5, thCreditHour: 3.75, prCreditHour: 1.25 };
-    }
-
-    function getSubjectTheoryCredit(sub, className, markRow) {
-        if (window.getSubjectTheoryCredit) return window.getSubjectTheoryCredit(sub, className, markRow);
-        if (markRow && markRow.th_credit_hour != null && !isNaN(parseFloat(markRow.th_credit_hour))) {
-            return parseFloat(markRow.th_credit_hour);
-        }
-        let val = sub?.thCreditHour ?? sub?.th_credit_hour;
-        if (val != null && !isNaN(parseFloat(val))) return parseFloat(val);
-        const fallback = getFallbackSubjectConfig(sub ? (sub.name || sub.subject || sub) : '', className);
-        return fallback.thCreditHour;
-    }
-    
-    function getSubjectPracticalCredit(sub, className, markRow) {
-        if (window.getSubjectPracticalCredit) return window.getSubjectPracticalCredit(sub, className, markRow);
-        if (markRow && markRow.pr_credit_hour != null && !isNaN(parseFloat(markRow.pr_credit_hour))) {
-            return parseFloat(markRow.pr_credit_hour);
-        }
-        let val = sub?.prCreditHour ?? sub?.pr_credit_hour;
-        if (val != null && !isNaN(parseFloat(val))) return parseFloat(val);
-        const fallback = getFallbackSubjectConfig(sub ? (sub.name || sub.subject || sub) : '', className);
-        return fallback.prCreditHour;
-    }
-
-    function getSubjectFullMarks(sub, className, markRow) {
-        if (window.getSubjectFullMarks) return window.getSubjectFullMarks(sub, className, markRow);
-        if (markRow && markRow.th_full != null) {
-            return { thFull: parseFloat(markRow.th_full) || 0, prFull: parseFloat(markRow.pr_full) || 0 };
-        }
-        const fallback = getFallbackSubjectConfig(sub ? (sub.name || sub.subject || sub) : '', className);
-        return { thFull: fallback.thFull, prFull: fallback.prFull };
-    }
-    
-    function getMidTermSubjectFullMarks(subject, cls, markRow) {
-        if (window.getMidTermSubjectFullMarks) return window.getMidTermSubjectFullMarks(subject, cls, markRow);
-        if (markRow && markRow.th_full != null) {
-            return { thFull: parseFloat(markRow.th_full) || 0, prFull: 0 };
-        }
-        const fm = getSubjectFullMarks(subject, cls, null);
-        const totalFM = fm.thFull + fm.prFull;
-        const midFM = Math.round(totalFM * 0.5 * 2) / 2;
-        return { thFull: midFM, prFull: 0 };
-    }
-    
-
-
-    function getGradeFromPercentage(percentage) {
-        if(percentage >= 90) return { grade: 'A+', point: 4.0 };
-        if(percentage >= 80) return { grade: 'A', point: 3.6 };
-        if(percentage >= 70) return { grade: 'B+', point: 3.2 };
-        if(percentage >= 60) return { grade: 'B', point: 2.8 };
-        if(percentage >= 50) return { grade: 'C+', point: 2.4 };
-        if(percentage >= 40) return { grade: 'C', point: 2.0 };
-        if(percentage >= 35) return { grade: 'D', point: 1.6 };
-        return { grade: 'NG', point: 0.0 };
-    }
-
-    function getGradeFromPoint(point) {
-        if(point >= 4.0) return { grade: 'A+', point: 4.0, remark: 'Outstanding' };
-        if(point >= 3.6) return { grade: 'A', point: 3.6, remark: 'Excellent' };
-        if(point >= 3.2) return { grade: 'B+', point: 3.2, remark: 'Very Good' };
-        if(point >= 2.8) return { grade: 'B', point: 2.8, remark: 'Good' };
-        if(point >= 2.4) return { grade: 'C+', point: 2.4, remark: 'Satisfactory' };
-        if(point >= 2.0) return { grade: 'C', point: 2.0, remark: 'Acceptable' };
-        if(point >= 1.6) return { grade: 'D', point: 1.6, remark: 'Basic' }; 
-        return { grade: 'NG', point: 0.0, remark: 'Not Graded' };
-    }
-
-  let totalWeightedGpa = 0;
-  let totalCreditHours = 0;
-  let subjectCount = 0;
-  let ngCount = 0;
-  
   function normalizeClassName(c) {
       return String(c || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   }
   const childClsNorm = normalizeClassName(selectedChild?.class);
-  const childClsNumMatch = (selectedChild?.class || "").match(/\d+/);
-  const childClsNum = childClsNumMatch ? childClsNumMatch[0] : "";
 
-  let sn = 1;
-  let rowsHtml = v102.map(v111 => {
-    const v112 = v111.term && (
-      (v111.term || "").toLowerCase().includes("mid")
-    );
-    
-    const targetSubNorm = window.normalizeSubjectName ? window.normalizeSubjectName(v111.subject).toLowerCase().trim() : (v111.subject || "").toLowerCase().trim();
-    
-    const s = (v111.subject || "").toLowerCase().trim();
-    const subjectObj = window.subjectsDb?.find(sub => {
-      const subNameNorm = (window.normalizeSubjectName ? window.normalizeSubjectName(sub.name) : sub.name).toLowerCase().trim();
-      if (subNameNorm !== s) return false;
-      if (sub.class_name || sub.class) {
-        const subClsNorm = normalizeClassName(sub.class_name || sub.class);
-        if (subClsNorm === childClsNorm) return true;
-        if (childClsNum && subClsNorm.includes(childClsNum)) return true;
-        return false;
+  const isMid = window.isMidTermExam ? window.isMidTermExam(v101) : (v101 || "").toLowerCase().includes("mid");
+  
+  // Format subjects array for evaluation
+  const evalSubjects = v102.map(m => {
+    const rawSubName = m.subject || '';
+    const normName = window.normalizeSubjectName ? window.normalizeSubjectName(rawSubName, selectedChild?.class) : rawSubName;
+    const isLowGrade = ['1','2','3'].some(n => childClsNorm === `grade${n}` || childClsNorm === n);
+    let displayName = normName;
+    if (isLowGrade && (normName === 'Social Studies' || rawSubName.toLowerCase().trim() === 'social')) {
+      displayName = 'Mero Serofero';
+    }
+    return {
+      id: m.subjectId || m.subject,
+      name: displayName,
+      subject: displayName,
+      thFull: m.th_full,
+      prFull: m.pr_full,
+      thCreditHour: m.th_credit_hour,
+      prCreditHour: m.pr_credit_hour
+    };
+  });
+
+  if (selectedChild && !selectedChild.dob && selectedChild.id) {
+    try {
+      const { data: stData } = await v1.from("students").select("dob").eq("id", selectedChild.id).maybeSingle();
+      if (stData?.dob) {
+        selectedChild.dob = stData.dob;
       }
-      return true;
-    }) || { name: v111.subject };
-
-    let v114 = 0;
-    if (v112) {
-      v114 = 0;
-    } else {
-      const pMatch = termPractical.find(p => {
-        if (subjectObj.id && String(p.subject_id) === String(subjectObj.id)) return true;
-        const pSubName = window.subjectsDb?.find(sub => String(sub.id) === String(p.subject_id))?.name || p.subject_id;
-        const normPSub = (window.normalizeSubjectName ? window.normalizeSubjectName(pSubName) : pSubName).toLowerCase().trim();
-        return normPSub === targetSubNorm || normPSub === s;
-      });
-
-      if (pMatch && parseFloat(pMatch.total_practical_score) > 0) {
-        v114 = parseFloat(pMatch.total_practical_score) || 0;
-      } else if (v111.practical_marks !== undefined && v111.practical_marks !== null) {
-        // Treat "AB" (absent) as 0, matching EduScore behavior
-        const prRawStr = String(v111.practical_marks).toUpperCase().trim();
-        v114 = (prRawStr === 'AB') ? 0 : (parseFloat(v111.practical_marks) || 0);
-      }
-    }
-
-    let thRaw = (v111.theory_marks !== undefined && v111.theory_marks !== null) ? v111.theory_marks : undefined;
-    let v113 = 0;
-    // Treat "AB" (absent) as 0, matching EduScore's parseFloat("AB") → NaN → 0 behavior
-    if (thRaw !== undefined && thRaw !== null
-        && String(thRaw).toUpperCase().trim() !== 'AB'
-        && !isNaN(parseFloat(thRaw))) {
-        v113 = parseFloat(thRaw);
-    } else if (thRaw === undefined || thRaw === null || String(thRaw).toUpperCase().trim() === 'AB') {
-        // AB or missing: try legacy value field as fallback only if theory_marks is truly absent
-        if (thRaw === undefined || thRaw === null) {
-            let valNum = parseFloat(v111.value) || 0;
-            if (valNum > v114 && v114 > 0 && valNum > 75) {
-                v113 = valNum - v114;
-            } else {
-                v113 = valNum;
-            }
-        }
-        // If it was 'AB', v113 stays 0
-    }
-    
-    const fm = v112 ? getMidTermSubjectFullMarks(subjectObj, selectedChild.class, v111) : getSubjectFullMarks(subjectObj, selectedChild.class, v111);
-    const thFull = fm.thFull;
-    const prFull = fm.prFull;
-    
-    let thCh = getSubjectTheoryCredit(subjectObj, selectedChild.class, v111);
-    let prCh = getSubjectPracticalCredit(subjectObj, selectedChild.class, v111);
-    
-    if (v112 && prFull === 0) {
-        thCh += prCh;
-        prCh = 0;
-    }
-
-    const thPercentage = thFull > 0 ? (v113 / thFull) * 100 : 0;
-    const prPercentage = prFull > 0 ? (v114 / prFull) * 100 : 0;
-    
-    let thPass = thFull > 0 ? thPercentage >= 35 : true;
-    let prPass = prFull > 0 ? prPercentage >= 35 : true;
-    
-    let thGradeData = getGradeFromPercentage(thPercentage);
-    let prGradeData = getGradeFromPercentage(prPercentage);
-    
-    if(!thPass) { thGradeData = { grade: 'NG', point: 0.0 }; }
-    if(!prPass) { prGradeData = { grade: 'NG', point: 0.0 }; }
-    if(!thPass || (prFull > 0 && !prPass)) { ngCount++; }
-    
-    subjectCount++;
-
-    const totalCh = thCh + prCh;
-    const totalFm = thFull + prFull;
-    let subjectTotalPercentage = 0;
-    
-    if (totalFm > 0) {
-        subjectTotalPercentage = ((v113 + v114) / totalFm) * 100;
-    }
-
-    let finalGradeData;
-    if (!thPass || (prFull > 0 && !prPass)) {
-        finalGradeData = { grade: 'NG', point: 0.0, remark: 'Not Graded' };
-    } else {
-        finalGradeData = getGradeFromPercentage(subjectTotalPercentage);
-        finalGradeData.remark = getGradeFromPoint(finalGradeData.point).remark;
-    }
-    
-    if (totalCh > 0) {
-        totalWeightedGpa += (finalGradeData.point * totalCh);
-        totalCreditHours += totalCh;
-    }
-
-    const rowPrStr = prFull > 0 ? prGradeData.grade : '-';
-    const rowPrChStr = v112 ? 0 : (prFull > 0 ? prCh : 0);
-    const rowThStr = thFull > 0 ? thGradeData.grade : '-';
-
-    return `<tr>
-        <td style="text-align:center; padding:4px;">${sn++}</td>
-        <td style="text-align:left; padding:4px 6px;">${escapeHtml(v111.subject)}</td>
-        <td style="text-align:center; padding:4px;">${thCh}</td>
-        <td style="text-align:center; padding:4px;">${rowPrChStr}</td>
-        <td style="text-align:center; padding:4px;">${rowThStr}</td>
-        <td style="text-align:center; padding:4px;">${rowPrStr}</td>
-        <td style="text-align:center; padding:4px; font-weight:bold;">${finalGradeData.grade}</td>
-        <td style="text-align:center; padding:4px;">${finalGradeData.point.toFixed(2)}</td>
-        <td style="text-align:center; padding:4px;">${finalGradeData.remark || 'Passed'}</td>
-    </tr>`;
-  }).join("");
-
-  let finalGpaDisplay = "";
-  const isNG = ngCount > 3;
-  let calculatedGpa = isNG ? "NG" : (totalCreditHours > 0 ? (totalWeightedGpa / totalCreditHours).toFixed(2) : "—");
-  let finalGpa = calculatedGpa;
-  finalGpaDisplay = finalGpa;
-
-  let formattedTermName = v101 || "";
-  if (formattedTermName.toLowerCase().endsWith("mid term")) {
-      formattedTermName = formattedTermName.replace(/mid term/i, "Mid Terminal Examination - 2083");
-  } else if (formattedTermName.toLowerCase().endsWith("term")) {
-      formattedTermName = formattedTermName.replace(/term/i, "Terminal Examination - 2083");
+    } catch (e) {}
   }
 
-  return `
+  const evalResult = window.calculateStudentTermResult 
+    ? window.calculateStudentTermResult(selectedChild, { name: v101, term: v101, type: isMid ? 'mid-term' : 'terminal' }, evalSubjects, v102, { cls: selectedChild?.class })
+    : null;
+
+  let finalGpaDisplay = evalResult ? evalResult.gpa : "—";
+  if (finalGpaDisplay === "—" && gpaPush) {
+    const rawGpaVal = parseFloat(gpaPush.subject.replace('FINAL_GPA_', ''));
+    if (!isNaN(rawGpaVal)) {
+      finalGpaDisplay = (rawGpaVal > 10) ? (rawGpaVal / 100).toFixed(2) : (rawGpaVal === 0 ? 'NG' : rawGpaVal.toFixed(2));
+    }
+  }
+
+  const rankPush = (v97 || []).find(v => v.subject && v.subject.startsWith('META_RANK_') && (window.isTermMatch ? window.isTermMatch(v.term, v101) : v.term === v101));
+  let rankDisplay = '';
+  if (rankPush) {
+    const rVal = rankPush.subject.replace('META_RANK_', '').trim();
+    if (rVal && rVal !== '0' && rVal !== '-') rankDisplay = rVal;
+  }
+
+  const wdPush = (v97 || []).find(v => v.subject && v.subject.startsWith('META_WD_') && (window.isTermMatch ? window.isTermMatch(v.term, v101) : v.term === v101));
+  const attPush = (v97 || []).find(v => v.subject && v.subject.startsWith('META_ATT_') && (window.isTermMatch ? window.isTermMatch(v.term, v101) : v.term === v101));
+  const totalWorkingDays = wdPush ? (wdPush.subject.replace('META_WD_', '').trim() || '-') : '-';
+  const presentDays = attPush ? (attPush.subject.replace('META_ATT_', '').trim() || '-') : '-';
+
+  const termIssueDate = window.getEduScoreTermIssueDate
+    ? await window.getEduScoreTermIssueDate(v101, v97)
+    : (getEduScoreTermIssueDate ? await getEduScoreTermIssueDate(v101, v97) : (window.getLocalToday ? window.getLocalToday() : new Date().toISOString().split('T')[0]));
+
+  const gradeSheetHtml = evalResult && window.buildGradeSheetHTML ? window.buildGradeSheetHTML(evalResult, {
+    profile: {
+      name: 'Holy Garden English Secondary School',
+      address: 'Byasi, Bhaktapur-2, Nepal',
+      estd: '1992',
+      slogan: 'Education is the bulwark of the nation',
+      logo: 'eduscore/logo.png',
+      headTeacher: 'Shree Krishna Suwal'
+    },
+    publishDate: termIssueDate,
+    classTeacherName: window.currentHomeroomTeacher ? window.currentHomeroomTeacher.full_name : '',
+    rank: rankDisplay || '-',
+    totalWorkingDays,
+    presentDays
+  }) : '';
+
+  return toggleHtml + `
       <div style="padding:1rem;" class="no-print">
           <select class="form-input" onchange="window.switchMarksTerm(this.value)">
               ${v100.map(v110 => "<option " + (v110 === v101 ? "selected" : "") + ">" + v110 + "</option>").join("")}
           </select>
       </div>
-      <div style="padding:0 1rem 1rem 1rem; overflow-x:auto;">
-          <div style="border: 2px solid #1e293b; padding: 18px; font-family: 'Times New Roman', serif; position: relative; background: #fff; color: #000; min-width: 620px; box-sizing: border-box; overflow: hidden; border-radius: 4px; box-shadow: 0 4px 15px rgba(0,0,0,0.06);">
-              <!-- Zero Supabase Cost Local Watermark Logo -->
-              <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0.08; pointer-events: none; z-index: 0; width: 340px; height: 340px; display: flex; align-items: center; justify-content: center;">
-                  <img src="eduscore/logo.png" alt="" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.src='256.png'; this.onerror=null;">
-              </div>
-
-              <div style="position: relative; z-index: 1;">
-                  <div style="text-align:center; margin-bottom: 12px;">
-                      <div style="display:flex; justify-content:center; align-items:center; margin-bottom:4px;">
-                          <img src="eduscore/logo.png" alt="School Logo" style="width:54px; height:54px; object-fit:contain;" onerror="this.src='192.png'; this.onerror=null;">
-                      </div>
-                      <h1 style="font-size:20px; font-weight:bold; margin:0; color:#1e3a5f; text-transform:uppercase; letter-spacing:0.5px;">Holy Garden English Secondary School</h1>
-                      <div style="font-size:13px; margin:2px 0;">Byasi, Bhaktapur-2, Bagmati Province, Nepal</div>
-                      <div style="font-size:11px; margin-bottom:5px; color:#475569;">Estd: 1998 &bull; <em>"Education is the bulwark of the nation"</em></div>
-
-                      <h2 style="font-size:16px; margin:5px 0 4px 0; border-bottom:1.5px solid #000; display:inline-block; padding-bottom:3px; font-weight:800; letter-spacing:0.8px;">GRADE-SHEET</h2>
-                      <div style="font-size:13.5px; font-weight:bold; margin-top:2px;">${formattedTermName}</div>
-                  </div>
-                  <div style="font-size: 13px; margin-bottom: 10px; display:flex; justify-content:space-between;">
-                      <div>
-                          <div style="margin-bottom:5px;">THE GRADE SECURED BY: <strong style="text-decoration:underline;">${selectedChild.name}</strong></div>
-                          <div>ROLL NUMBER: <strong>${selectedChild.roll}</strong></div>
-                      </div>
-                      <div style="text-align:right;">
-                          <div style="margin-bottom:5px;">CLASS: <strong>${selectedChild.class}</strong></div>
-                      </div>
-                  </div>
-                  <table style="width:100%; border-collapse:collapse; margin-bottom: 10px; font-size:13px; border: 1px solid black; background: rgba(255,255,255,0.85);" border="1">
-                      <thead><tr><th rowspan="2" style="padding:5px 4px; width:35px;">S.N.</th><th rowspan="2" style="padding:5px 4px;">SUBJECTS</th><th colspan="2" style="padding:5px 4px;">CREDIT HOUR</th><th colspan="2" style="padding:5px 4px;">OBTAINED GRADE</th><th rowspan="2" style="padding:5px 4px;">FINAL GRADE</th><th rowspan="2" style="padding:5px 4px;">GRADE POINT</th><th rowspan="2" style="padding:5px 4px;">REMARKS</th></tr><tr><th style="padding:4px;">TH</th><th style="padding:4px;">PR</th><th style="padding:4px;">TH</th><th style="padding:4px;">PR</th></tr></thead>
-                      <tbody>
-                          ${rowsHtml}
-                      </tbody>
-                  </table>
-                  <div style="margin: 12px 0 10px 0; color:black; background:#f0f4f8; padding:6px 12px; border-radius:4px; border-left:3px solid #1e3a5f; display:flex; justify-content:space-between; align-items:center;">
-                      <h3 style="font-size:15px; margin:0;"><strong>Grade Point Average (GPA):</strong> ${finalGpaDisplay}</h3>
-                  </div>
-                  <div style="font-size: 11px; margin-bottom: 15px; color: #333; border: 1px solid #ddd; padding: 8px 10px; border-radius:4px; background:#fafafa;"><strong>Grading System (NEB Directive 2078/2082):</strong><br>A+ (Outstanding): 90-100% (4.0) | A (Excellent): 80-89% (3.6) | B+ (Very Good): 70-79% (3.2) | B (Good): 60-69% (2.8)<br>C+ (Satisfactory): 50-59% (2.4) | C (Acceptable): 40-49% (2.0) | D (Basic): 35-39% (1.6) | NG (Not Graded): Below 35%</div>
-                  <div style="margin-top:28px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; text-align:center; font-size:12px; color:#000;">
-                      <div>
-                          <div style="height:36px;"></div>
-                          <div style="border-top:1px solid #000; padding-top:5px; font-weight:bold;">Class Teacher</div>
-                          <div style="font-size:11px; color:#333; margin-top:2px;">${window.currentHomeroomTeacher ? window.currentHomeroomTeacher.full_name : ''}</div>
-                      </div>
-                      <div style="display:flex; flex-direction:column; justify-content:flex-end; align-items:center;">
-                          <div style="font-size:11px; margin-bottom:6px;"><strong>Issued Date:</strong> ${window.getLocalToday ? window.getLocalToday() : new Date().toISOString().split('T')[0]}</div>
-                          <div style="border-top:1px solid #000; width:100%; padding-top:5px; font-size:10px; color:#555;">Date</div>
-                      </div>
-
-                      <div>
-                          <div style="height:36px;"></div>
-                          <div style="border-top:1px solid #000; padding-top:5px; font-weight:bold;">Principal</div>
-                          <div style="font-size:11px; color:#333; margin-top:2px;">Shree Krishna Suwal</div>
-                      </div>
-                  </div>
-
-                  <div style="text-align:center; margin-top: 20px;" class="no-print">
-                      <button onclick="window.print()" style="padding:10px 30px; font-size:14px; background:#4f46e5; color:white; border:none; border-radius:8px; cursor:pointer;" id="gradesheet-print-btn">Print / Download PDF</button>
-                      <script>(function(){ if(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()){ var b=document.getElementById('gradesheet-print-btn'); if(b)b.style.display='none'; }})();</script>
-                  </div>
-              </div>
+      <div class="grade-sheet-scroll-wrap" style="padding:0 0.75rem 1rem 0.75rem; max-width:100%; overflow-x:auto; box-sizing:border-box;">
+          ${gradeSheetHtml}
+          <div style="text-align:center; margin-top: 20px;" class="no-print">
+              <button onclick="window.printParentGradeSheet()" style="padding:10px 30px; font-size:14px; background:#4f46e5; color:white; border:none; border-radius:8px; cursor:pointer;" id="gradesheet-print-btn">Print / Download PDF</button>
           </div>
       </div>
   `;
 }
+
+window.printParentGradeSheet = function() {
+  const nativePlugin = window.Capacitor?.Plugins?.HolyGardenNative;
+  const gsEl = document.querySelector('#child-tab-content .grade-sheet');
+  if (window.Capacitor?.isNativePlatform?.() && nativePlugin && typeof nativePlugin.printHtml === 'function' && gsEl) {
+    const htmlDoc = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:0;}body{margin:0;padding:0;background:#fff;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact;}</style></head><body>' + gsEl.outerHTML + '</body></html>';
+    nativePlugin.printHtml({
+      html: htmlDoc,
+      baseUrl: window.location.href,
+      jobName: 'Student Grade Sheet',
+      landscape: false
+    }).catch(err => {
+      console.error('Parent native print failed:', err);
+      window.print();
+    });
+    return;
+  }
+  window.print();
+};
 
 async function renderLessonPlans() {
     if (!selectedChild) return '<p style="padding:2rem;text-align:center;">No child selected.</p>';
     try {
         const { data, error } = await v1
             .from('lesson_plans')
-            .select('*')
+            .select('id, class_name, subject, topic, objectives, activities, materials, assessment, date, is_hidden')
             .eq('class_name', selectedChild.class)
-            .eq('is_hidden', false)
+            .or('is_hidden.is.null,is_hidden.eq.false')
             .order('date', { ascending: false })
             .limit(20);
             
@@ -1156,12 +1720,19 @@ async function renderLessonPlans() {
 
 window.switchMarksTerm = async function (v128) {
   const v129 = document.getElementById("child-tab-content");
+  if (!v129) return;
   const v130 = v129.querySelector(".view-header")?.outerHTML || "";
   v129.innerHTML = v130 + "<div class=\"spinner-wrap\"><div class=\"spinner\"></div></div>";
-  const v131 = await renderMarks(v128);
-  v129.innerHTML = v130 + v131;
-  if (window.lucide) {
-    lucide.createIcons();
+  try {
+    const v131 = await renderMarks(v128);
+    v129.innerHTML = v130 + v131;
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+  } catch (err) {
+    console.error("switchMarksTerm error:", err);
+    v129.innerHTML = v130 + `<div style="padding:2rem; text-align:center; color:var(--error);">Failed to load marks for this term. <button class="btn btn-secondary btn-sm" style="margin-left:0.5rem;" onclick="window.switchMarksTerm(${JSON.stringify(String(v128 || '')).replace(/"/g, '&quot;')})">Retry</button></div>`;
+    toast("Failed to load marks. Please check your connection.");
   }
 };
 async function renderMessages() {
@@ -1176,7 +1747,7 @@ async function renderMessages() {
     console.error("Load messages error:", v133);
     return "<p style=\"padding:2rem; text-align:center; color:var(--text-muted);\">Error loading messages.</p>";
   }
-  const filteredMsgs = (v132 || []).filter(m => isTargetedToChild(m.target_type, m.target_value, (m.subject || '') + ' ' + (m.body || ''), selectedChild));
+  const filteredMsgs = (v132 || []).filter(m => isTargetedToChild({ ...m, type: "message", title: m.subject }, selectedChild));
   if (!filteredMsgs || !filteredMsgs.length) {
     return "<p style=\"padding:2rem; text-align:center; color:var(--text-muted);\">No notices found.</p>";
   }
@@ -1308,29 +1879,41 @@ async function renderComplaints() {
   `;
 }
 
+let _submittingComplaint = false;
 window.submitComplaint = async function() {
-  const category = document.getElementById("complaint-category").value;
-  const message = document.getElementById("complaint-message").value.trim();
+  if (_submittingComplaint) return;
+  const category = document.getElementById("complaint-category")?.value || "General";
+  const message = (document.getElementById("complaint-message")?.value || "").trim();
   
   if (!message) {
-      alert("Please enter a message.");
+      toast("Please enter a message.");
       return;
   }
 
-  const { error } = await v1.from('parent_complaints').insert([{
-      student_id: selectedChild.id,
-      parent_id: currentParent.id,
-      category: category,
-      message: message,
-      status: 'Pending'
-  }]);
+  const submitBtn = document.querySelector("button[onclick*='submitComplaint']");
+  const origHtml = submitBtn ? submitBtn.innerHTML : "";
+  _submittingComplaint = true;
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Submitting..."; }
 
-  if (error) {
-      console.error("Error submitting complaint:", error);
-      alert("Failed to submit. Please try again.");
-  } else {
-      toast("Message sent securely to Admin!");
-      window.switchTab("complaints"); // reload tab
+  try {
+    const { error } = await v1.from('parent_complaints').insert([{
+        student_id: selectedChild.id,
+        parent_id: currentParent.id,
+        category: category,
+        message: message,
+        status: 'Pending'
+    }]);
+
+    if (error) {
+        console.error("Error submitting complaint:", error);
+        toast("Failed to submit. Please try again.");
+    } else {
+        toast("Message sent securely to Admin!");
+        window.switchTab("complaints"); // reload tab
+    }
+  } finally {
+    _submittingComplaint = false;
+    if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = origHtml; }
   }
 };
 
@@ -1353,7 +1936,26 @@ async function renderRoutine() {
       termOptionsHtml = `<option value="">No Exam Schedule Uploaded</option>`;
     }
 
-    const v155 = "\n        <div style=\"padding: 1rem; background: #f1f5f9; margin-bottom: 1rem; border-radius: 0.75rem;\">\n            <label class=\"form-label\" style=\"font-size: 0.7rem;\">Routine Type</label>\n            <select id=\"parent-routine-type\" class=\"form-input\" onchange=\"window._changeParentRoutine(this.value)\">\n                <option value=\"Class\" " + (selectedRoutineType === "Class" ? "selected" : "") + ">Standard Class Routine</option>\n                <option value=\"Exam\" " + (selectedRoutineType === "Exam" ? "selected" : "") + ">Exam Schedule</option>\n            </select>\n" + (selectedRoutineType === "Exam" ? "\n            <label class=\"form-label\" style=\"font-size: 0.7rem; margin-top:0.5rem;\">Assigned Exam Term</label>\n            <select id=\"parent-routine-term\" class=\"form-input\" onchange=\"window._changeParentRoutineTerm(this.value)\">\n                " + termOptionsHtml + "\n            </select>\n" : "") + "        </div>\n    ";
+    const v155 = `
+        <div style="padding: 1rem; background: #f1f5f9; margin-bottom: 1rem; border-radius: 0.75rem;">
+            <label class="form-label" style="font-size: 0.7rem;">Routine Type</label>
+            <select id="parent-routine-type" class="form-input" onchange="window._changeParentRoutine(this.value)">
+                <option value="Class" ${selectedRoutineType === "Class" ? "selected" : ""}>Standard Class Routine</option>
+                <option value="Extra" ${selectedRoutineType === "Extra" ? "selected" : ""}>⚡ Extra Class Routine</option>
+                <option value="Exam" ${selectedRoutineType === "Exam" ? "selected" : ""}>Exam Schedule</option>
+            </select>
+            ${selectedRoutineType === "Exam" ? `
+            <label class="form-label" style="font-size: 0.7rem; margin-top:0.5rem;">Assigned Exam Term</label>
+            <select id="parent-routine-term" class="form-input" onchange="window._changeParentRoutineTerm(this.value)">
+                ${termOptionsHtml}
+            </select>
+            ` : ''}
+        </div>
+    `;
+
+    if (selectedRoutineType === "Extra") {
+      return v155 + (await window.renderParentExtraRoutineTable());
+    }
 
     let v156 = v1.from("routines").select("*").eq("class", selectedChild.class).eq("routine_type", selectedRoutineType);
     if (selectedRoutineType === "Exam" && selectedRoutineTerm) {
@@ -1526,14 +2128,14 @@ async function renderRoutine() {
           const noticeHtml = v161._notice ? `<div style="margin-top:1.25rem; padding:0.75rem; background:#fff1f2; border:1px solid #fecdd3; border-radius:6px; font-size:0.9rem; font-weight:600; color:#b91c1c; text-align:center;">📌 Notice: ${escapeHtml(v161._notice)}</div>` : "";
 
           return `
-              <div class="card" style="margin-bottom: 2rem; padding: 1.5rem; background: #fff; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); border: 1px solid #e2e8f0; font-family: 'Times New Roman', serif;">
-                  <div style="text-align:center; margin-bottom: 1.25rem; padding-bottom: 0.75rem; border-bottom: 2px solid #000;">
-                      <h2 style="color:#000; margin:0 0 0.25rem 0; font-weight:800; font-size:1.35rem; text-transform:uppercase;">Holy Garden English Secondary School</h2>
-                      <p style="margin:0 0 0.4rem 0; font-size:0.9rem; font-weight:600; color:#333;">Byasi, Bhaktapur-2</p>
-                      <h3 style="color:#000; margin:0; font-size:1.15rem; font-weight:700;">Class ${escapeHtml(selectedChild.class)} Weekly Routine</h3>
+              <div class="card" style="margin-bottom: 2rem; padding: 1rem; max-width:100%; overflow:hidden; box-sizing:border-box; background: #fff; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); border: 1px solid #e2e8f0; font-family: 'Times New Roman', serif;">
+                  <div style="text-align:center; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 2px solid #000;">
+                      <h2 style="color:#000; margin:0 0 0.25rem 0; font-weight:800; font-size:1.15rem; text-transform:uppercase;">Holy Garden English Secondary School</h2>
+                      <p style="margin:0 0 0.4rem 0; font-size:0.85rem; font-weight:600; color:#333;">Byasi, Bhaktapur-2</p>
+                      <h3 style="color:#000; margin:0; font-size:1.05rem; font-weight:700;">Class ${escapeHtml(selectedChild.class)} Weekly Routine</h3>
                   </div>
-                  <div style="overflow-x:auto;">
-                      <table style="width:100%; border-collapse:collapse; border:2px solid #000; text-align:center; color:#000;">
+                  <div style="overflow-x:auto; max-width:100%;">
+                      <table style="width:100%; min-width:560px; border-collapse:collapse; border:2px solid #000; text-align:center; color:#000;">
                           <thead>
                               <tr style="background:#f1f5f9;">
                                   <th style="border:1px solid #000; padding:0.6rem; font-weight:bold; font-size:0.9rem; background:#e2e8f0; width:120px;">Period / Time</th>
@@ -1595,14 +2197,30 @@ async function renderLeave() {
     const v193 = v192[v191.status] || "#94a3b8";
     return "\n                    <div class=\"card\" style=\"margin-bottom:0.75rem; border-left:4px solid " + v193 + "; padding: 1rem;\">\n                        <div style=\"display:flex; justify-content:space-between; align-items:flex-start;\">\n                            <div style=\"flex:1; margin-right: 1rem;\">\n                                <div style=\"font-weight:700; font-size:0.9rem;\">" + formatDateLabel(v191.start_date) + " to " + formatDateLabel(v191.end_date) + "</div>\n                                <div style=\"font-size:0.8rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;\">" + escapeHtml(v191.reason) + "</div>\n                            </div>\n                            <span style=\"font-size:0.65rem; font-weight:800; color:" + v193 + "; background:" + v193 + "11; padding:4px 8px; border-radius:6px; border:1px solid " + v193 + "33;\">" + v191.status.toUpperCase() + "</span>\n                        </div>\n                    </div>\n                ";
   }).join("") || "<p style=\"text-align:center; color:var(--text-muted); font-size:0.85rem; padding:2rem; background:#f8fafc; border-radius:1rem;\">No previous applications.</p>") + "\n        </div>\n    ";
-  const v190 = "\n        <div style=\"padding:1rem;\">\n            <h3 style=\"font-size:1.1rem; font-weight:700;\">Request Leave</h3>\n            <form id=\"leave-form\" class=\"card\" style=\"padding:1.5rem; margin-top:1rem;\">\n                <div class=\"form-group\">\n                    <label class=\"form-label\">Start Date</label>\n                    <input type=\"text\" id=\"l-start\" class=\"form-input nepali-date-picker\" required readonly>\n                </div>\n                <div class=\"form-group\">\n                    <label class=\"form-label\">End Date</label>\n                    <input type=\"text\" id=\"l-end\" class=\"form-input nepali-date-picker\" required readonly>\n                </div>\n                <div class=\"form-group\">\n                    <label class=\"form-label\">Reason</label>\n                    <textarea id=\"l-reason\" class=\"form-input\" placeholder=\"Why is this leave required?\" required style=\"min-height:100px;\"></textarea>\n                </div>\n                <button type=\"submit\" class=\"btn btn-primary btn-block\">Submit Application</button>\n            </form>\n            " + v189 + "\n        </div>\n    ";
+  const v190 = "\n        <div style=\"padding:1rem;\">\n            <h3 style=\"font-size:1.1rem; font-weight:700;\">Request Leave</h3>\n            <form id=\"leave-form\" class=\"card\" style=\"padding:1.5rem; margin-top:1rem;\">\n                <div class=\"form-group\">\n                    <label class=\"form-label\">Start Date</label>\n                    <input type=\"text\" id=\"l-start\" class=\"form-input nepali-date-picker\" required>\n                </div>\n                <div class=\"form-group\">\n                    <label class=\"form-label\">End Date</label>\n                    <input type=\"text\" id=\"l-end\" class=\"form-input nepali-date-picker\" required>\n                </div>\n                <div class=\"form-group\">\n                    <label class=\"form-label\">Reason</label>\n                    <textarea id=\"l-reason\" class=\"form-input\" placeholder=\"Why is this leave required?\" required style=\"min-height:100px;\"></textarea>\n                </div>\n                <button type=\"submit\" class=\"btn btn-primary btn-block\">Submit Application</button>\n            </form>\n            " + v189 + "\n        </div>\n    ";
   return v190;
 }
+let _submittingLeave = false;
 async function handleLeaveSubmit(v194) {
   v194.preventDefault();
-  const v195 = document.getElementById("l-start").value;
-  const v196 = document.getElementById("l-end").value;
-  const v197 = document.getElementById("l-reason").value;
+  if (_submittingLeave) return;
+  const v195 = (document.getElementById("l-start")?.value || "").trim();
+  const v196 = (document.getElementById("l-end")?.value || "").trim();
+  const v197 = (document.getElementById("l-reason")?.value || "").trim();
+  if (!v195 || !v196 || !v197) {
+    toast("Please fill in Start Date, End Date, and Reason.");
+    return;
+  }
+  const v199 = window.NepaliFunctions ? window.NepaliFunctions.BS2AD(v195) : v195;
+  const v200 = window.NepaliFunctions ? window.NepaliFunctions.BS2AD(v196) : v196;
+  if (v199 && v200 && String(v200) < String(v199)) {
+    toast("End Date cannot be earlier than Start Date.");
+    return;
+  }
+  const submitBtn = v194.target?.querySelector?.('button[type="submit"]');
+  const origText = submitBtn ? submitBtn.textContent : "";
+  _submittingLeave = true;
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Submitting..."; }
   try {
     toast("Finding Homeroom Teacher...", 3000);
     const v198 = await fetchHomeroomTeacher(selectedChild.class);
@@ -1610,8 +2228,6 @@ async function handleLeaveSubmit(v194) {
       toast("No Homeroom Teacher assigned to this class yet.");
       return;
     }
-    const v199 = window.NepaliFunctions ? window.NepaliFunctions.BS2AD(v195) : v195;
-    const v200 = window.NepaliFunctions ? window.NepaliFunctions.BS2AD(v196) : v196;
     const {
       error: v201
     } = await v1.from("leave_applications").insert({
@@ -1631,32 +2247,212 @@ async function handleLeaveSubmit(v194) {
   } catch (v202) {
     console.error("Leave Request Error:", v202);
     toast("Failed: " + (v202.message || "Submission error"));
+  } finally {
+    _submittingLeave = false;
+    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origText; }
   }
 }
 async function renderAccount() {
-  const {
-    data: v203
-  } = await v1.from("fees").select("*").eq("student_id", selectedChild.id).order("created_at", {
-    ascending: false
-  }).limit(30);
-  let v204 = 0;
-  v203?.forEach(v205 => {
-    v204 += (v205.total_fee || 0) - (v205.paid_amount || 0);
+  const [{ data: feesRaw }, { data: acctSettings }, { data: onlineClaims }] = await Promise.all([
+    v1.from("fees").select("*").eq("student_id", selectedChild.id).order("created_at", { ascending: false }).limit(50),
+    Promise.resolve(v1.from("accounting_settings").select("school_pan, fonepay_qr_url, fonepay_merchant_name").eq("id", 1).maybeSingle()).catch(() => ({ data: null })),
+    Promise.resolve(v1.from("online_payments").select("*").eq("student_id", selectedChild.id).order("created_at", { ascending: false }).limit(20)).catch(() => ({ data: [] }))
+  ]);
+
+  const activeFees = (feesRaw || []).filter(f => f.status !== "voided" && f.status !== "reversal" && f.status !== "carried_forward");
+  let totalOutstanding = 0;
+  activeFees.forEach(f => {
+    totalOutstanding += Math.max(0, (Number(f.total_fee) || 0) - (Number(f.paid_amount) || 0));
   });
-  return "\n        <div style=\"padding:1rem;\">\n            <div class=\"card\" style=\"background:var(--primary-light); text-align:center; padding:2rem; border-radius:1.5rem;\">\n                <div style=\"font-weight:800; font-size:0.75rem; color:var(--primary); text-transform:uppercase;\">TOTAL OUTSTANDING</div>\n                <h1 style=\"font-size:2.5rem; margin:0.5rem 0; color:#dc2626;\">Rs. " + v204 + "</h1>\n            </div>\n            \n            <h4 style=\"margin:1.5rem 0 0.75rem 0;\">Fee History</h4>\n            " + (v203 || []).map(v206 => "\n                <div class=\"card\" style=\"margin-bottom:0.75rem; padding:1rem; border-left:4px solid " + (v206.total_fee - v206.paid_amount > 0 ? "#ef4444" : "#10b981") + ";\">\n                    <div style=\"display:flex; justify-content:space-between; align-items:center;\">\n                        <div>\n                            <div style=\"font-weight:700;\">" + escapeHtml(v206.term_or_month) + "</div>\n                            <small style=\"color:var(--text-muted);\">Due: " + (v206.due_date ? formatDateLabel(v206.due_date) : "N/A") + "</small>\n                        </div>\n                        <div style=\"text-align:right;\">\n                            <div style=\"font-weight:800;\">Rs. " + (v206.total_fee - v206.paid_amount) + "</div>\n                            <small style=\"color:var(--text-muted);\">Total: " + v206.total_fee + "</small>\n                        </div>\n                    </div>\n                </div>\n            ").join("") + "\n\n\n            " + (v204 > 0 ? "\n                <div style=\"margin-top:1.5rem; background:#fef3c7; border:1px solid #fcd34d; border-radius:1rem; padding:1.5rem; text-align:center;\">\n                    <div style=\"font-weight:800; color:#92400e; font-size:1rem; margin-bottom:1rem;\">Pay Online via QR</div>\n                    <img src=\"./fonepay_qr.jpg\" style=\"width:200px; max-width:100%; height:auto; border-radius:12px; box-shadow:0 4px 6px -1px rgba(0,0,0,0.1); border:4px solid white; margin:0 auto;\" alt=\"Fonepay QR\">\n                    <div style=\"font-size:0.8rem; color:#78350f; margin-top:1rem; line-height:1.4;\">\n                        Please scan the QR code to clear your outstanding due of <strong>Rs. " + v204 + "</strong>.\n                        <br><br>\n                        <em>Note: Please save the payment screenshot and send it to the school office for immediate bill clearance.</em>\n                    </div>\n                </div>\n            " : "<div class=\"badge-success\" style=\"text-align:center; padding:1rem; border-radius:1rem; margin-top:1rem;\">All dues are clear!</div>") + "\n        </div>\n    ";
+
+  const qrUrl = acctSettings?.fonepay_qr_url || "./fonepay_qr.jpg";
+  const merchantName = acctSettings?.fonepay_merchant_name || "Holy Garden School";
+  const schoolPan = acctSettings?.school_pan ? ` · PAN: ${escapeHtml(acctSettings.school_pan)}` : "";
+  const firstUnpaid = activeFees.find(f => Math.max(0, (Number(f.total_fee) || 0) - (Number(f.paid_amount) || 0)) > 0);
+
+  window._parentAccountCtx = { qrUrl, merchantName, schoolPan: acctSettings?.school_pan || "", activeFees };
+
+  const claimsHtml = (onlineClaims || []).length ? `
+    <h4 style="margin:1.25rem 0 0.65rem 0;">Online FonePay Submissions</h4>
+    ${(onlineClaims || []).map(p => {
+      const badgeColor = p.status === "approved" ? "#16a34a" : (p.status === "rejected" ? "#dc2626" : "#d97706");
+      const badgeBg = p.status === "approved" ? "#dcfce7" : (p.status === "rejected" ? "#fee2e2" : "#fef3c7");
+      return `
+        <div class="card" style="margin-bottom:0.6rem; padding:0.85rem 1rem; border-left:4px solid ${badgeColor};">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-weight:700; font-size:0.86rem;">Ref: ${escapeHtml(p.reference)}</div>
+              <small style="color:var(--text-muted);">${p.created_at ? formatDateLabel(p.created_at.split("T")[0]) : ""}${p.reject_reason ? " · " + escapeHtml(p.reject_reason) : ""}</small>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-weight:800;">Rs. ${Number(p.amount || 0).toLocaleString()}</div>
+              <span style="font-size:0.65rem; font-weight:800; color:${badgeColor}; background:${badgeBg}; padding:2px 6px; border-radius:4px; text-transform:uppercase;">${escapeHtml(p.status)}</span>
+            </div>
+          </div>
+        </div>`;
+    }).join("")}
+  ` : "";
+
+  return `
+        <div style="padding:1rem;">
+            <div class="card" style="background:var(--primary-light); text-align:center; padding:1.75rem; border-radius:1.5rem;">
+                <div style="font-weight:800; font-size:0.75rem; color:var(--primary); text-transform:uppercase;">TOTAL OUTSTANDING${schoolPan}</div>
+                <h1 style="font-size:2.4rem; margin:0.5rem 0; color:${totalOutstanding > 0 ? "#dc2626" : "#16a34a"};">Rs. ${totalOutstanding.toLocaleString()}</h1>
+                ${firstUnpaid ? `<button class="btn btn-primary btn-sm" style="margin-top:0.5rem;" onclick="window.openParentFonepayModal('${escapeHtml(String(firstUnpaid.id))}', ${Math.max(0, (Number(firstUnpaid.total_fee) || 0) - (Number(firstUnpaid.paid_amount) || 0))}, '${escapeHtml(String(firstUnpaid.term_or_month || "Fee")).replace(/'/g, "\\'")}')">Pay Bill via FonePay QR</button>` : ""}
+            </div>
+            
+            <h4 style="margin:1.5rem 0 0.75rem 0;">Fee History</h4>
+            ${activeFees.length ? activeFees.map(f => {
+              const due = Math.max(0, (Number(f.total_fee) || 0) - (Number(f.paid_amount) || 0));
+              const safeTitle = escapeHtml(String(f.term_or_month || "Fee")).replace(/'/g, "\\'");
+              return `
+                <div class="card" style="margin-bottom:0.75rem; padding:1rem; border-left:4px solid ${due > 0 ? "#ef4444" : "#10b981"};">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                        <div>
+                            <div style="font-weight:700;">${escapeHtml(f.term_or_month)}</div>
+                            <small style="color:var(--text-muted);">Due: ${f.due_date ? formatDateLabel(f.due_date) : "N/A"} · Paid: Rs. ${Number(f.paid_amount || 0).toLocaleString()}</small>
+                        </div>
+                        <div style="text-align:right;">
+                            <div style="font-weight:800; color:${due > 0 ? "#dc2626" : "#16a34a"};">${due > 0 ? "Rs. " + due.toLocaleString() : "Cleared"}</div>
+                            <small style="color:var(--text-muted);">Total: Rs. ${Number(f.total_fee || 0).toLocaleString()}</small>
+                            ${due > 0 ? `<div style="margin-top:4px;"><button class="btn btn-xs btn-primary" style="font-size:0.7rem; padding:3px 8px;" onclick="window.openParentFonepayModal('${escapeHtml(String(f.id))}', ${due}, '${safeTitle}')">Pay FonePay</button></div>` : ""}
+                        </div>
+                    </div>
+                </div>`;
+            }).join("") : '<p style="text-align:center; color:var(--text-muted); padding:1rem;">No bills generated yet.</p>'}
+
+            ${claimsHtml}
+
+            <div style="margin-top:1.25rem; background:#fef3c7; border:1px solid #fcd34d; border-radius:1rem; padding:1.25rem; text-align:center;">
+                <div style="font-weight:800; color:#92400e; font-size:0.98rem; margin-bottom:0.25rem;">${totalOutstanding > 0 ? "Pay Online via FonePay" : "Advance Fee Payment via FonePay"} (${escapeHtml(merchantName)})</div>
+                ${acctSettings?.school_pan ? `<div style="font-size:0.75rem; font-weight:700; color:#78350f; margin-bottom:0.65rem;">School PAN No.: ${escapeHtml(acctSettings.school_pan)}</div>` : ""}
+                <img src="${escapeHtml(qrUrl)}" style="width:190px; max-width:100%; height:auto; border-radius:12px; box-shadow:0 4px 6px -1px rgba(0,0,0,0.1); border:4px solid white; margin:0 auto;" alt="Fonepay QR">
+                <div style="font-size:0.78rem; color:#78350f; margin-top:0.75rem; line-height:1.45;">
+                    ${totalOutstanding > 0
+                      ? "Scan the QR code to pay any unpaid bill, then submit your <strong>FonePay Trace / Transaction ID</strong> using <em>\"Pay FonePay\"</em> above. Once verified by the school accountant, your remaining fee deducts automatically."
+                      : "All current dues are cleared! For advance tuition deposits, please pay via QR and share your FonePay reference with the School Accounts Office so a bill/receipt can be issued."
+                    }
+                </div>
+            </div>
+        </div>
+    `;
 }
+
+window.openParentFonepayModal = function (feeId, maxDue, termTitle) {
+  const ctx = window._parentAccountCtx || {};
+  const qrUrl = ctx.qrUrl || "./fonepay_qr.jpg";
+  const merchantName = ctx.merchantName || "Holy Garden School";
+  openModal(`
+    <div style="padding:0.25rem;">
+      <h2 style="margin:0 0 0.25rem 0; font-size:1.1rem; font-weight:800; color:var(--primary);">📱 Pay via FonePay QR</h2>
+      <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.85rem;">Bill: <strong>${escapeHtml(termTitle)}</strong> · Remaining Due: <strong>Rs. ${Number(maxDue).toLocaleString()}</strong></p>
+      <div style="text-align:center; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:0.85rem; margin-bottom:0.85rem;">
+        <img src="${escapeHtml(qrUrl)}" style="width:170px; height:auto; border-radius:8px; border:3px solid #fff;" alt="FonePay QR">
+        <div style="font-size:0.78rem; font-weight:700; margin-top:0.35rem;">${escapeHtml(merchantName)}</div>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+        <div class="form-group">
+          <label class="form-label">Amount Paid (Rs.)</label>
+          <input type="number" id="parent-fp-amount" class="form-input" value="${Number(maxDue) > 0 ? Number(maxDue) : ""}" placeholder="Enter amount" min="1" ${Number(maxDue) > 0 ? `max="${Number(maxDue)}"` : ""} step="0.01">
+        </div>
+        <div class="form-group">
+          <label class="form-label">FonePay Trace / Ref ID</label>
+          <input type="text" id="parent-fp-ref" class="form-input" placeholder="e.g. 9841234567">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Payer Name / Wallet / Bank Note</label>
+        <input type="text" id="parent-fp-payer" class="form-input" value="${escapeHtml(currentParent?.full_name || "")}" placeholder="e.g. Global IME / eSewa">
+      </div>
+      <button class="btn btn-primary btn-block" id="btn-parent-fp-submit" onclick="window.submitParentFonepayPayment('${escapeHtml(String(feeId))}', ${Number(maxDue)})">Submit Payment Claim for Clearance</button>
+      <button class="btn btn-ghost btn-block" style="margin-top:0.5rem;" onclick="window.closeModal()">Cancel</button>
+    </div>
+  `);
+};
+
+window.submitParentFonepayPayment = async function (feeId, maxDue) {
+  if (!feeId) {
+    toast("Online payment claims must be linked to an unpaid bill. Please contact the School Accounts Office for advance deposits.");
+    return;
+  }
+  const amt = Number(document.getElementById("parent-fp-amount")?.value || 0);
+  const ref = (document.getElementById("parent-fp-ref")?.value || "").trim();
+  const payer = (document.getElementById("parent-fp-payer")?.value || "").trim();
+  if (!amt || amt <= 0 || (Number(maxDue) > 0 && amt > Number(maxDue) + 0.01)) {
+    toast(Number(maxDue) > 0 ? `Enter an amount between Rs. 1 and Rs. ${Number(maxDue).toLocaleString()}.` : "Enter a valid payment amount.");
+    return;
+  }
+  if (!ref) {
+    toast("Please enter the FonePay Trace / Transaction ID.");
+    return;
+  }
+  const btn = document.getElementById("btn-parent-fp-submit");
+  if (btn) { btn.disabled = true; btn.textContent = "Submitting..."; }
+  try {
+    const { data, error } = await v1.rpc("submit_online_payment", {
+      p_fee_id: feeId || null,
+      p_amount: amt,
+      p_reference: ref,
+      p_payer: payer || (currentParent?.full_name || "Parent")
+    });
+    if (error) throw error;
+    toast("✅ Payment claim submitted! Accountant will verify and auto-clear your bill.");
+    closeModal();
+    if (typeof loadTabContent === "function") await loadTabContent();
+  } catch (err) {
+    toast("Error submitting FonePay claim: " + (err.message || err));
+    if (btn) { btn.disabled = false; btn.textContent = "Submit Payment Claim for Clearance"; }
+  }
+};
+
 window._payWithEsewa = function (v207) {
-  toast("Online payment is not available yet. Please pay at the school office.");
+  toast("Use FonePay QR above to submit your online payment claim.");
 };
 function verifyEsewaPayment() {}
 async function renderReceipts() {
-  const {
-    data: v208
-  } = await v1.from("fees").select("*").eq("student_id", selectedChild.id).order("created_at", {
-    ascending: false
-  });
-  const v209 = (v208 || []).filter(v210 => v210.paid_amount > 0);
-  return "\n        <div style=\"padding:1rem;\">\n            <h3 style=\"margin-top:0;\">Payment Receipts</h3>\n            " + (v209.length ? v209.map(v211 => "\n                <div class=\"card\" style=\"margin-bottom:1rem; padding:1.25rem; border:2px dashed #cbd5e1; background:#fdfdfd;\">\n                    <div style=\"display:flex; justify-content:space-between; align-items:center;\">\n                        <div>\n                            <div style=\"font-weight:800; color:var(--primary);\">" + v211.term_or_month + "</div>\n                            <small style=\"color:var(--text-muted);\">" + formatDateLabel(v211.created_at.split("T")[0]) + "</small>\n                        </div>\n                        <div style=\"text-align:right;\">\n                            <div style=\"font-size:1.2rem; font-weight:900; color:#16a34a;\">Rs. " + v211.paid_amount + "</div>\n                            <div style=\"font-size:0.6rem; font-weight:800; color:#10b981; background:#dcfce7; padding:2px 6px; border-radius:4px; display:inline-block;\">PAID</div>\n                        </div>\n                    </div>\n                </div>\n            ").join("") : "<p style=\"text-align:center; color:var(--text-muted); padding:2rem;\">No paid receipts found.</p>") + "\n        </div>\n    ";
+  const [{ data: feesRaw }, { data: txRaw }, { data: acctSettings }] = await Promise.all([
+    v1.from("fees").select("*").eq("student_id", selectedChild.id).order("created_at", { ascending: false }),
+    Promise.resolve(v1.from("transactions").select("*").eq("student_id", selectedChild.id).order("created_at", { ascending: false })).catch(() => ({ data: [] })),
+    Promise.resolve(v1.from("accounting_settings").select("school_pan").eq("id", 1).maybeSingle()).catch(() => ({ data: null }))
+  ]);
+  const activeFees = (feesRaw || []).filter(f => f.status !== "voided" && f.status !== "reversal" && Number(f.paid_amount || 0) > 0);
+  const activeTx = (txRaw || []).filter(t => t.status !== "voided" && t.status !== "reversal" && Number(t.amount || 0) > 0);
+  const schoolPan = acctSettings?.school_pan ? ` (PAN: ${escapeHtml(acctSettings.school_pan)})` : "";
+
+  const rowsHtml = activeTx.length
+    ? activeTx.map(t => `
+        <div class="card" style="margin-bottom:0.85rem; padding:1.1rem; border:2px dashed #cbd5e1; background:#fdfdfd;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-weight:800; color:var(--primary);">${escapeHtml(t.description || "Fee Payment")}</div>
+              <small style="color:var(--text-muted);">${escapeHtml(t.receipt_no || ("VCH-" + (t.voucher_no || "")))} · ${t.date_ad ? formatDateLabel(t.date_ad) : (t.created_at ? formatDateLabel(t.created_at.split("T")[0]) : "")} · ${escapeHtml(t.payment_method || "Cash")}</small>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:1.15rem; font-weight:900; color:#16a34a;">Rs. ${Number(t.amount || 0).toLocaleString()}</div>
+              <div style="font-size:0.6rem; font-weight:800; color:#10b981; background:#dcfce7; padding:2px 6px; border-radius:4px; display:inline-block;">PAID</div>
+            </div>
+          </div>
+        </div>`).join("")
+    : activeFees.map(f => `
+        <div class="card" style="margin-bottom:0.85rem; padding:1.1rem; border:2px dashed #cbd5e1; background:#fdfdfd;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-weight:800; color:var(--primary);">${escapeHtml(f.term_or_month)}</div>
+              <small style="color:var(--text-muted);">${f.created_at ? formatDateLabel(f.created_at.split("T")[0]) : ""}</small>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:1.15rem; font-weight:900; color:#16a34a;">Rs. ${Number(f.paid_amount || 0).toLocaleString()}</div>
+              <div style="font-size:0.6rem; font-weight:800; color:#10b981; background:#dcfce7; padding:2px 6px; border-radius:4px; display:inline-block;">PAID</div>
+            </div>
+          </div>
+        </div>`).join("");
+
+  return `
+        <div style="padding:1rem;">
+            <h3 style="margin-top:0;">Payment Receipts${schoolPan}</h3>
+            ${rowsHtml || '<p style="text-align:center; color:var(--text-muted); padding:2rem;">No paid receipts found.</p>'}
+        </div>
+    `;
 }
 let notifChannel = null;
 async function updateBadges() {
@@ -1666,9 +2462,9 @@ async function updateBadges() {
     const parentClasses = [...new Set(myChildren.map(c => c.class).filter(Boolean))];
     if (parentChildIds.length === 0) return;
     const lastMsgRead = localStorage.getItem("msg_last_read_" + currentParent.id) || "1970-01-01";
-    const { data: msgData } = await v1.from("messages").select("id, target_type, target_value, subject, body, created_at").gt("created_at", lastMsgRead).limit(100);
+    const { data: msgData } = await v1.from("messages").select("id, target_type, target_value, recipient_id, subject, body, created_at").gt("created_at", lastMsgRead).limit(100);
 
-    const unreadMsgs = (msgData || []).filter(m => isTargetedToParent(m.target_type, m.target_value, (m.subject || '') + ' ' + (m.body || ''), myChildren));
+    const unreadMsgs = (msgData || []).filter(m => isTargetedToParent({ ...m, type: "message", title: m.subject }, myChildren));
     const msgBadgeEl = document.getElementById("msg-badge");
     if (msgBadgeEl) {
       msgBadgeEl.style.display = unreadMsgs.length > 0 ? "block" : "none";
@@ -1676,7 +2472,7 @@ async function updateBadges() {
     myChildren.forEach(child => {
       const dotEl = document.getElementById("dot-" + child.id);
       if (dotEl) {
-        const hasMsg = (msgData || []).some(m => m.created_at > lastMsgRead && isTargetedToChild(m.target_type, m.target_value, (m.subject || '') + ' ' + (m.body || ''), child));
+        const hasMsg = (msgData || []).some(m => m.created_at > lastMsgRead && isTargetedToChild({ ...m, type: "message", title: m.subject }, child));
         dotEl.style.display = hasMsg ? "block" : "none";
       }
     });
@@ -1690,7 +2486,7 @@ async function updateBadges() {
     }
 
     if (selectedChild) {
-      const selectedChildHasMsg = (msgData || []).some(m => m.created_at > lastMsgRead && isTargetedToChild(m.target_type, m.target_value, (m.subject || '') + ' ' + (m.body || ''), selectedChild));
+      const selectedChildHasMsg = (msgData || []).some(m => m.created_at > lastMsgRead && isTargetedToChild({ ...m, type: "message", title: m.subject }, selectedChild));
       const dashMsgBadge = document.getElementById("dash-msg-badge-" + selectedChild.id);
       if (dashMsgBadge) {
         dashMsgBadge.style.display = selectedChildHasMsg ? "block" : "none";
@@ -1703,11 +2499,13 @@ async function updateBadges() {
     }
 
     const lastNotifRead = localStorage.getItem("global_notif_last_read_" + currentParent.id) || "1970-01-01";
-    const { data: notifData } = await v1.from("notifications").select("id, target_type, target_value, title, body, created_at").gt("created_at", lastNotifRead).limit(100);
-    const unreadNotifs = (notifData || []).filter(n => isTargetedToParent(n.target_type, n.target_value, (n.title || '') + ' ' + (n.body || ''), myChildren));
+    const { data: notifData } = await v1.from("notifications").select("id, target_type, target_value, title, body, type, created_at").gt("created_at", lastNotifRead).limit(100);
+    const unreadNotifs = (notifData || []).filter(n => isTargetedToParent(n, myChildren));
+    const { data: noticesData } = await v1.from("notices").select("id, created_at").eq("is_active", true).gt("created_at", lastNotifRead).limit(10);
+    const hasUnreadNotices = noticesData && noticesData.length > 0;
     const globalNotifBadgeEl = document.getElementById("global-notif-badge");
     if (globalNotifBadgeEl) {
-      globalNotifBadgeEl.style.display = unreadNotifs.length > 0 ? "block" : "none";
+      globalNotifBadgeEl.style.display = (unreadNotifs.length > 0 || hasUnreadNotices) ? "block" : "none";
     }
   } catch (err) {
     console.warn("updateBadges error", err);
@@ -1716,6 +2514,13 @@ async function updateBadges() {
 async function markMessagesAsRead() {
   try {
     localStorage.setItem("msg_last_read_" + currentParent.id, new Date().toISOString());
+    if (selectedChild?.id) {
+      v1.from("messages")
+        .update({ is_read: true })
+        .eq("is_read", false)
+        .or(`recipient_id.eq.${selectedChild.id},target_value.eq.${selectedChild.id}`)
+        .then(() => {}).catch(() => {});
+    }
     updateBadges();
   } catch (v246) {
     console.error("Failed to mark messages as read", v246);
@@ -1775,9 +2580,10 @@ function initRealtime() {
     event: "INSERT",
     schema: "public",
     table: "messages"
-  }, v252 => {
+  }, async v252 => {
     const msg = v252.new;
-    if (isTargetedToParent(msg.target_type, msg.target_value, (msg.subject || '') + ' ' + (msg.body || ''), myChildren)) {
+    const msgItem = { ...msg, type: "message", title: msg.subject };
+    if (isTargetedToParent(msgItem, myChildren)) {
       lastFetch.messages = 0;
       playNotificationSound();
       toast("📬 New Notice: " + (msg.subject || 'Message received'));
@@ -1786,19 +2592,75 @@ function initRealtime() {
       if (currentTab === "messages") {
         loadTabContent();
       }
+      // DISPATCH LIVE MOBILE OS STATUS BAR NOTIFICATION
+      const shownKey = "notif_pushed_" + msg.id;
+      if (!localStorage.getItem(shownKey)) {
+        const fired = await showSystemStatusBarNotification({
+          title: "✉️ School Message: " + (msg.subject || "Holy Garden EMIS"),
+          body: msg.body || "New direct message from school administration.",
+          tag: "msg-" + msg.id,
+          data: { actionType: "message", id: msg.id, target_value: msg.target_value || msg.recipient_id || "" }
+        });
+        if (fired) localStorage.setItem(shownKey, "1");
+      }
     }
   })
   .on("postgres_changes", {
     event: "INSERT",
     schema: "public",
     table: "notifications"
-  }, payload => {
+  }, async payload => {
     const notif = payload.new;
-    if (isTargetedToParent(notif.target_type, notif.target_value, (notif.title || '') + ' ' + (notif.body || ''), myChildren)) {
+    if (isTargetedToParent(notif, myChildren)) {
       playNotificationSound();
       toast("🔔 " + (notif.title || 'New Notification'));
       window.showNoticePopupModal(notif);
       updateBadges();
+      // DISPATCH LIVE MOBILE OS STATUS BAR NOTIFICATION (Suppress daytime homework spam; handled by 5 PM digest)
+      if (notif.type !== 'homework') {
+        const shownKey = "notif_pushed_" + notif.id;
+        if (!localStorage.getItem(shownKey)) {
+          let title = "📢 " + (notif.title || "School Notification");
+          if (notif.type === 'routine' || notif.type === 'exam') title = "📅 Exam Routine: " + (notif.title || "Published");
+          else if (notif.type === 'mark' || notif.type === 'cas') title = "🎓 Marks Published: " + (notif.title || "Assessment Update");
+          else if (notif.type === 'attendance') title = "⚠️ Attendance Alert: " + (notif.title || "Daily Attendance");
+          else if (notif.type === 'hw_track') title = "✅ Homework Status: " + (notif.title || "Completion Update");
+          else if (notif.type === 'message') title = "✉️ School Message: " + (notif.title || "Holy Garden EMIS");
+          else if (notif.type === 'extra_attendance') title = notif.title || "⏱️ Extra Class Alert";
+          else if (notif.type === 'extra_test') title = notif.title || "📝 Extra Class Test Result";
+
+          const fired = await showSystemStatusBarNotification({
+            title,
+            body: notif.body || "",
+            tag: "notif-" + notif.id,
+            data: { actionType: notif.type || "notice", id: notif.id, target_value: notif.target_value || "" }
+          });
+          if (fired) localStorage.setItem(shownKey, "1");
+        }
+      }
+    }
+  })
+  .on("postgres_changes", {
+    event: "INSERT",
+    schema: "public",
+    table: "notices"
+  }, async payload => {
+    const notice = payload.new;
+    if (notice && notice.is_active !== false) {
+      playNotificationSound();
+      toast("📢 " + (notice.title || "New School Notice"));
+      window.showNoticePopupModal(notice);
+      updateBadges();
+      const shownKey = "notif_pushed_" + notice.id;
+      if (!localStorage.getItem(shownKey)) {
+        const fired = await showSystemStatusBarNotification({
+          title: "📢 School Notice: " + (notice.title || "Announcement"),
+          body: notice.body || "",
+          tag: "notice-" + notice.id,
+          data: { actionType: "notice", id: notice.id }
+        });
+        if (fired) localStorage.setItem(shownKey, "1");
+      }
     }
   })
   .on("postgres_changes", {
@@ -1819,12 +2681,15 @@ function initRealtime() {
   })
   .subscribe();
 }
+
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden" && notifChannel) {
-    v1.removeChannel(notifChannel);
-    notifChannel = null;
-  } else if (document.visibilityState === "visible" && myChildren.length > 0) {
-    initRealtime();
+  if (document.visibilityState === "visible" && myChildren.length > 0) {
+    if (!notifChannel) {
+      initRealtime();
+    }
+    if (typeof pollForNewMessages === "function") {
+      pollForNewMessages();
+    }
     updateBadges();
   }
 });
@@ -1838,6 +2703,9 @@ window.openChangePasswordModal = function () {
       toast("Passwords do not match!");
       return;
     }
+    const submitBtn = v258.target?.querySelector?.('button[type="submit"]');
+    if (submitBtn?.disabled) return;
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Updating..."; }
     try {
       const {
         error: v261
@@ -1852,12 +2720,17 @@ window.openChangePasswordModal = function () {
     } catch (v262) {
       console.error(v262);
       toast("Update failed: " + v262.message);
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Update Password"; }
     }
   };
 };
 window.logout = async function () {
   try {
     stopNotificationPolling();
+    if (window._parentNotifSyncCtrl && typeof window._parentNotifSyncCtrl.stop === "function") {
+      window._parentNotifSyncCtrl.stop();
+      window._parentNotifSyncCtrl = null;
+    }
     if (notifChannel) {
       v1.removeChannel(notifChannel);
       notifChannel = null;
@@ -1893,23 +2766,112 @@ async function pollForNewMessages() {
   if (!currentParent || !myChildren || myChildren.length === 0) return;
   try {
     const _since = _lastMsgPollTimestamp || localStorage.getItem('msg_last_poll_' + currentParent.id) || new Date().toISOString();
-    const { data: _allMsgs } = await v1.from('messages').select('id, target_type, target_value, subject, body, created_at').gt('created_at', _since).limit(20);
-    const _newMsgs = (_allMsgs || []).filter(m => isTargetedToParent(m.target_type, m.target_value, (m.subject || '') + ' ' + (m.body || ''), myChildren));
+    
+    // 1. Check Messages
+    const { data: _allMsgs } = await v1.from('messages').select('id, target_type, target_value, recipient_id, subject, body, created_at').gt('created_at', _since).limit(20);
+    const _newMsgs = (_allMsgs || []).filter(m => isTargetedToParent({ ...m, type: 'message', title: m.subject }, myChildren));
     if (_newMsgs.length > 0) {
-      playNotificationSound();
-      toast(`📬 ${_newMsgs.length > 1 ? _newMsgs.length + ' new messages' : 'New message'} from school!`);
-      window.showNoticePopupModal(_newMsgs[0]);
+      let anyPushed = false;
+      for (const m of _newMsgs) {
+        const shownKey = 'notif_pushed_' + m.id;
+        if (!localStorage.getItem(shownKey)) {
+          const fired = await showSystemStatusBarNotification({
+            title: "✉️ School Message: " + (m.subject || "Holy Garden EMIS"),
+            body: m.body || "",
+            tag: "msg-" + m.id,
+            data: { actionType: "message", id: m.id, target_value: m.target_value || m.recipient_id || "" }
+          });
+          if (fired) {
+            localStorage.setItem(shownKey, "1");
+            anyPushed = true;
+          }
+        }
+      }
+      if (anyPushed) {
+        playNotificationChime();
+        toast(`📬 ${_newMsgs.length > 1 ? _newMsgs.length + ' new messages' : 'New message'} from school!`);
+        window.showNoticePopupModal(_newMsgs[0]);
+      }
       updateBadges();
     }
 
-    const { data: _allNotifs } = await v1.from('notifications').select('id, target_type, target_value, title, body, created_at').gt('created_at', _since).limit(20);
-    const _newNotifs = (_allNotifs || []).filter(n => isTargetedToParent(n.target_type, n.target_value, (n.title || '') + ' ' + (n.body || ''), myChildren));
-    if (_newNotifs.length > 0 && _newMsgs.length === 0) {
-      playNotificationSound();
-      toast(`🔔 ${_newNotifs.length > 1 ? _newNotifs.length + ' new notifications' : 'New notification'} received!`);
-      window.showNoticePopupModal(_newNotifs[0]);
+    // 2. Check Notices table (School-Wide Announcements)
+    const { data: _allNotices } = await v1.from('notices').select('*').eq('is_active', true).gt('created_at', _since).limit(10);
+    if (_allNotices && _allNotices.length > 0) {
+      for (const notc of _allNotices) {
+        const shownKey = 'notif_pushed_' + notc.id;
+        if (!localStorage.getItem(shownKey)) {
+          const fired = await showSystemStatusBarNotification({
+            title: "📢 School Notice: " + (notc.title || "Announcement"),
+            body: notc.body || "",
+            tag: "notice-" + notc.id,
+            data: { actionType: "notice", id: notc.id }
+          });
+          if (fired) {
+            localStorage.setItem(shownKey, "1");
+            playNotificationChime();
+            toast(`📢 New School Notice: ${notc.title}`);
+            window.showNoticePopupModal(notc);
+          }
+        }
+      }
       updateBadges();
     }
+
+    // 3. Check Notifications (Exam Routines, Marks, Targeted Notices)
+    const { data: _allNotifs } = await v1.from('notifications').select('id, target_type, target_value, title, body, type, created_at').gt('created_at', _since).limit(20);
+    const _newNotifs = (_allNotifs || []).filter(n => isTargetedToParent(n, myChildren));
+    
+    if (_newNotifs.length > 0) {
+      for (const n of _newNotifs) {
+        const shownKey = 'notif_pushed_' + n.id;
+        if (localStorage.getItem(shownKey)) continue;
+        if (n.type === 'notice') {
+          const fired = await showSystemStatusBarNotification({
+            title: "📢 School Notice: " + (n.title || "Announcement"),
+            body: n.body || "",
+            tag: "notif-notice-" + n.id,
+            data: { actionType: "notice", id: n.id }
+          });
+          if (fired) {
+            localStorage.setItem(shownKey, "1");
+            playNotificationChime();
+            toast(`📢 New School Notice: ${n.title}`);
+            window.showNoticePopupModal(n);
+          }
+        } else if (n.type === 'routine' || n.type === 'exam') {
+          const fired = await showSystemStatusBarNotification({
+            title: "📅 Exam Routine: " + (n.title || "Published"),
+            body: n.body || "",
+            tag: "notif-routine-" + n.id,
+            data: { actionType: "routine", id: n.id }
+          });
+          if (fired) {
+            localStorage.setItem(shownKey, "1");
+            playNotificationChime();
+            toast(`📅 ${n.title}`);
+          }
+        } else if (n.type === 'mark' || n.type === 'cas') {
+          const fired = await showSystemStatusBarNotification({
+            title: "🎓 Marks Published: " + (n.title || "Terminal Marks"),
+            body: n.body || "",
+            tag: "notif-mark-" + n.id,
+            data: { actionType: "marks", id: n.id }
+          });
+          if (fired) {
+            localStorage.setItem(shownKey, "1");
+            playNotificationChime();
+            toast(`🎓 ${n.title}`);
+          }
+        }
+        // Homework is strictly suppressed during daytime to avoid 7-8 spam alerts
+      }
+      updateBadges();
+    }
+
+    // 3. Evaluate 6:00 PM Daily Homework Batch Digest
+    await checkAndDispatchEveningHomeworkDigest(myChildren);
+
     _lastMsgPollTimestamp = new Date().toISOString();
     localStorage.setItem('msg_last_poll_' + currentParent.id, _lastMsgPollTimestamp);
   } catch(e) {
@@ -1919,6 +2881,8 @@ async function pollForNewMessages() {
 
 function startNotificationPolling() {
   stopNotificationPolling();
+  // Avoid redundant overlapping 30s poll loop when unified NotificationHub sync is already active (QA-42)
+  if (window._parentNotifSyncCtrl) return;
   if (currentParent) {
     _lastMsgPollTimestamp = localStorage.getItem('msg_last_poll_' + currentParent.id) || new Date().toISOString();
     // Save current timestamp so we don't notify about old messages on first load
@@ -2312,10 +3276,31 @@ window.openNotificationsFeed = async function () {
   openModal("<div style=\"padding:2rem;text-align:center;\"><div class=\"spinner\"></div><p style=\"margin-top:1rem;color:var(--text-muted)\">Loading notifications...</p></div>");
   try {
     if (!myChildren || myChildren.length === 0) return;
-    const { data: v329, error: v330 } = await v1.from("notifications").select("*").order("created_at", { ascending: false }).limit(50);
-    if (v330) throw v330;
+    const [notifRes, msgRes, noticeRes] = await Promise.all([
+      v1.from("notifications").select("*").order("created_at", { ascending: false }).limit(40),
+      v1.from("messages").select("*").order("created_at", { ascending: false }).limit(30),
+      v1.from("notices").select("*").eq("is_active", true).order("created_at", { ascending: false }).limit(15)
+    ]);
+    if (notifRes.error && msgRes.error && noticeRes.error) throw notifRes.error;
 
-    const filteredNotifs = (v329 || []).filter(n => isTargetedToParent(n.target_type, n.target_value, (n.title || '') + ' ' + (n.body || ''), myChildren));
+    const notifItems = (notifRes.data || []).filter(n => isTargetedToParent(n, myChildren));
+    const msgItems = (msgRes.data || [])
+      .filter(m => isTargetedToParent({ ...m, type: "message", title: m.subject }, myChildren))
+      .map(m => ({ ...m, type: "message", title: m.subject || "School Message", _source: "messages" }));
+    const noticeItems = (noticeRes.data || [])
+      .map(nt => ({ ...nt, type: "notice", target_type: "school", target_value: "all", _source: "notices" }));
+
+    // Deduplicate dual-written entries (e.g. messages + notifications with same title/body)
+    const seenSig = new Set();
+    const filteredNotifs = [...msgItems, ...noticeItems, ...notifItems]
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .filter(item => {
+        const sig = `${item.type || ""}::${(item.title || "").trim()}::${(item.body || "").trim()}`;
+        if (seenSig.has(sig)) return false;
+        seenSig.add(sig);
+        return true;
+      })
+      .slice(0, 50);
 
     localStorage.setItem("global_notif_last_read_" + currentParent.id, new Date().toISOString());
     if (window.updateBadges) {
@@ -2343,8 +3328,33 @@ window.openNotificationsFeed = async function () {
           v340 = "megaphone";
         } else if (v336.type === "message") {
           v340 = "mail";
+        } else if (v336.type === "extra_attendance" || v336.type === "extra_hw_track" || v336.type === "extra_test") {
+          v340 = "zap";
         }
-        return "<div class=\"card\" style=\"padding:1rem;margin-bottom:0.75rem;display:flex;gap:1rem;align-items:flex-start;\"><div style=\"background:var(--primary-light);color:var(--primary);width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;\"><i data-lucide=\"" + v340 + "\" style=\"width:16px;height:16px;\"></i></div><div style=\"flex:1;\"><h4 style=\"margin:0 0 0.25rem 0;font-size:0.9rem;font-weight:800;color:var(--text-main);\">" + escapeHtml(v336.title) + "</h4><p style=\"margin:0;font-size:0.8rem;color:var(--text-muted);line-height:1.4;\">" + escapeHtml(v336.body) + "</p><div style=\"margin-top:0.5rem;font-size:0.65rem;color:var(--text-muted);font-weight:700;\">" + v339 + "</div></div></div>";
+        let actionBtn = "";
+        if (v336.type === "routine" || v336.type === "exam") {
+          actionBtn = `<button class="btn btn-xs btn-primary" onclick="window.closeModal(); if (window.switchTab) window.switchTab('routine', true);" style="margin-top:0.4rem; padding:0.2rem 0.6rem; font-size:0.7rem; border-radius:6px;">View Routine</button>`;
+        } else if (v336.type === "homework") {
+          actionBtn = `<button class="btn btn-xs btn-primary" onclick="window.closeModal(); if (window.switchTab) window.switchTab('homework', true);" style="margin-top:0.4rem; padding:0.2rem 0.6rem; font-size:0.7rem; border-radius:6px;">View Homework</button>`;
+        } else if (v336.type === "mark" || v336.type === "cas") {
+          actionBtn = `<button class="btn btn-xs btn-primary" onclick="window.closeModal(); if (window.switchTab) window.switchTab('marks', true);" style="margin-top:0.4rem; padding:0.2rem 0.6rem; font-size:0.7rem; border-radius:6px;">View Marks</button>`;
+        } else if (v336.type === "message") {
+          actionBtn = `<button class="btn btn-xs btn-primary" onclick="window.closeModal(); window.openParentTabSafely('messages');" style="margin-top:0.4rem; padding:0.2rem 0.6rem; font-size:0.7rem; border-radius:6px;">View Messages</button>`;
+        } else if (v336.type === "notice") {
+          window._notifNoticeCache = window._notifNoticeCache || [];
+          const nIdx = window._notifNoticeCache.push({
+            subject: v336.title || "",
+            body: v336.body || "",
+            created_at: v336.created_at || ""
+          }) - 1;
+          actionBtn = `<button class="btn btn-xs btn-primary" onclick="window.closeModal(); window.showNoticePopupModal(window._notifNoticeCache[${nIdx}]);" style="margin-top:0.4rem; padding:0.2rem 0.6rem; font-size:0.7rem; border-radius:6px;">Read Notice</button>`;
+        } else if (v336.type === "extra_attendance" || v336.type === "extra_hw_track") {
+          actionBtn = `<button class="btn btn-xs btn-primary" onclick="window.closeModal(); window._parentAttMode='extra'; if (window.switchTab) window.switchTab('attendance', true);" style="margin-top:0.4rem; padding:0.2rem 0.6rem; font-size:0.7rem; border-radius:6px;">View Attendance</button>`;
+        } else if (v336.type === "extra_test") {
+          actionBtn = `<button class="btn btn-xs btn-primary" onclick="window.closeModal(); window._parentMarksMode='extra_tests'; if (window.switchTab) window.switchTab('marks', true);" style="margin-top:0.4rem; padding:0.2rem 0.6rem; font-size:0.7rem; border-radius:6px;">View Test Score</button>`;
+        }
+
+        return "<div class=\"card\" style=\"padding:1rem;margin-bottom:0.75rem;display:flex;gap:1rem;align-items:flex-start;\"><div style=\"background:var(--primary-light);color:var(--primary);width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;\"><i data-lucide=\"" + v340 + "\" style=\"width:16px;height:16px;\"></i></div><div style=\"flex:1;\"><h4 style=\"margin:0 0 0.25rem 0;font-size:0.9rem;font-weight:800;color:var(--text-main);\">" + escapeHtml(v336.title) + "</h4><p style=\"margin:0;font-size:0.8rem;color:var(--text-muted);line-height:1.4;\">" + escapeHtml(v336.body) + "</p><div style=\"display:flex; justify-content:space-between; align-items:center; margin-top:0.5rem;\"><div style=\"font-size:0.65rem;color:var(--text-muted);font-weight:700;\">" + v339 + "</div>" + actionBtn + "</div></div></div>";
       }).join("") + "</div>";
     }
     v331 += "</div>";
@@ -2355,12 +3365,48 @@ window.openNotificationsFeed = async function () {
     openModal("<div style=\"padding:2rem;text-align:center;color:var(--error)\">Failed to load notifications. Please check connection.</div>");
   }
 };
+window.openParentNotificationsFeed = window.openNotificationsFeed;
+window.openParentTabSafely = async function (tab) {
+  if (!selectedChild && myChildren && myChildren.length > 0 && window.viewChild) {
+    await window.viewChild(myChildren[0].id, false);
+  }
+  if (window.switchTab) {
+    window.switchTab(tab, true);
+  }
+};
+
+// Listen for mobile status bar notification clicks dispatched by Service Worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data?.type === 'NOTIFICATION_ACTION_CLICK') {
+      const d = event.data.data || {};
+      if (d.childId && window.viewChild) {
+        window.viewChild(d.childId, false);
+      }
+      if (d.actionType === 'homework') {
+        if (window.switchTab) window.switchTab('homework', true);
+      } else if (d.actionType === 'routine') {
+        if (window.switchTab) window.switchTab('routine', true);
+      } else if (d.actionType === 'marks' || d.actionType === 'mark') {
+        if (window.switchTab) window.switchTab('marks', true);
+      } else if (d.actionType === 'extraclasses' || d.actionType === 'extra_attendance') {
+        window._parentAttMode = 'extra';
+        if (window.switchTab) window.switchTab('attendance', true);
+      } else if (d.actionType === 'extra_test') {
+        window._parentMarksMode = 'extra_tests';
+        if (window.switchTab) window.switchTab('marks', true);
+      } else if (d.actionType === 'notice') {
+        window.openNotificationsFeed();
+      }
+    }
+  });
+}
 
 async function renderPortfolios() {
     window.renderPortfolios = renderPortfolios;
     if (!selectedChild) return '<p style="padding:2rem;text-align:center;">No child selected.</p>';
     try {
-        const { data: portData, error: portError } = await v1.from('portfolios').select('*').eq('student_id', selectedChild.id).single();
+        const { data: portData, error: portError } = await v1.from('portfolios').select('*').eq('student_id', selectedChild.id).maybeSingle();
         if (portError && portError.code !== 'PGRST116') throw portError;
         
         const profile = portData || { portfolio_id: 'Not Assigned', admission_date: 'N/A', health_logs: [], special_needs: 'None' };
