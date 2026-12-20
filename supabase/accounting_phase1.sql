@@ -213,13 +213,19 @@ DECLARE
   v_fy UUID; v_id UUID; v_no INT; it JSONB; v_dr NUMERIC := 0; v_cr NUMERIC := 0; v_cnt INT := 0; v_acc UUID;
 BEGIN
   PERFORM public.acct_require(ARRAY['admin','accountant','cashier']);
-  IF public.acct_role() = 'cashier' AND upper(p_type) <> 'RECEIPT' AND coalesce(p_source_type,'') NOT IN ('fee_payment') THEN
+  IF public.acct_role() = 'cashier' AND (upper(p_type) <> 'RECEIPT' OR coalesce(p_source_type,'') <> 'fee_payment') THEN
     RAISE EXCEPTION 'Cashier can only post fee receipts' USING ERRCODE = '42501';
   END IF;
   PERFORM public.acct_assert_open(p_date_ad);
   v_fy := public.acct_fiscal_year(p_date_ad);
 
   FOR it IN SELECT * FROM jsonb_array_elements(p_items) LOOP
+    IF coalesce((it->>'debit')::NUMERIC, 0) < 0 OR coalesce((it->>'credit')::NUMERIC, 0) < 0 THEN
+      RAISE EXCEPTION 'Debit and credit amounts must be non-negative';
+    END IF;
+    IF coalesce((it->>'debit')::NUMERIC, 0) > 0 AND coalesce((it->>'credit')::NUMERIC, 0) > 0 THEN
+      RAISE EXCEPTION 'A line item cannot have both debit and credit > 0';
+    END IF;
     v_dr := v_dr + coalesce((it->>'debit')::NUMERIC, 0);
     v_cr := v_cr + coalesce((it->>'credit')::NUMERIC, 0);
     v_cnt := v_cnt + 1;
@@ -251,7 +257,10 @@ BEGIN
   PERFORM public.acct_require(ARRAY['admin','accountant']);
   IF p_voucher_id IS NULL THEN RETURN NULL; END IF;
   SELECT * INTO v FROM public.vouchers WHERE id = p_voucher_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Voucher not found'; END IF;
   IF v.is_cancelled THEN RETURN NULL; END IF;
+  IF coalesce(v.status,'') = 'reversal' THEN RAISE EXCEPTION 'Cannot reverse a reversal voucher'; END IF;
+  PERFORM public.acct_assert_open(v.date_ad);
   SELECT jsonb_agg(jsonb_build_object('account_id', account_id, 'debit', credit_amount, 'credit', debit_amount, 'remarks', 'Reversal'))
     INTO v_items FROM public.voucher_items WHERE voucher_id = p_voucher_id;
   v_new := public.post_voucher('JOURNAL', current_date, NULL, 'REVERSAL of ' || v.voucher_number || ': ' || p_reason, v_items, 'reversal', p_voucher_id);
@@ -317,7 +326,7 @@ BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RAISE EXCEPTION 'Amount must be positive'; END IF;
   SELECT * INTO f FROM public.fees WHERE id = p_fee_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Bill not found'; END IF;
-  IF f.status IN ('voided','reversal') THEN RAISE EXCEPTION 'Bill is voided'; END IF;
+  IF f.status IN ('voided','reversal','carried_forward') THEN RAISE EXCEPTION 'Bill is closed or voided'; END IF;
   IF p_amount > (coalesce(f.total_fee, 0) - coalesce(f.paid_amount, 0)) + 0.001 THEN
     RAISE EXCEPTION 'Amount % exceeds balance due %', p_amount, (coalesce(f.total_fee, 0) - coalesce(f.paid_amount, 0));
   END IF;
@@ -381,7 +390,7 @@ BEGIN
   PERFORM public.acct_require(ARRAY['admin','accountant']);
   IF coalesce(trim(p_reason),'') = '' THEN RAISE EXCEPTION 'Reason is required'; END IF;
   SELECT * INTO t FROM public.transactions WHERE id = p_tx_id FOR UPDATE;
-  IF NOT FOUND OR t.status <> 'active' THEN RAISE EXCEPTION 'Payment not found or already voided'; END IF;
+  IF NOT FOUND OR coalesce(t.status,'active') <> 'active' THEN RAISE EXCEPTION 'Payment not found or already voided'; END IF;
   PERFORM public.acct_assert_open(coalesce(NULLIF(t.date_ad,'')::DATE, t.created_at::DATE));
   UPDATE public.transactions SET status = 'voided', void_reason = p_reason WHERE id = t.id;
   INSERT INTO public.transactions(student_id, fee_id, amount, payment_method, description, received_by, date_bs, date_ad, status, reversal_ref_id, receipt_no)
@@ -442,7 +451,7 @@ BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Login required'; END IF;
   IF coalesce(trim(p_reference),'') = '' THEN RAISE EXCEPTION 'FonePay reference is required'; END IF;
   SELECT * INTO f FROM public.fees WHERE id = p_fee_id;
-  IF NOT FOUND OR f.status IN ('voided','reversal') THEN RAISE EXCEPTION 'Bill not found'; END IF;
+  IF NOT FOUND OR f.status IN ('voided','reversal','carried_forward') THEN RAISE EXCEPTION 'Bill not found or closed'; END IF;
   IF NOT (public.acct_role() IN ('admin','accountant','cashier') OR public.is_parent_of(f.student_id::text)) THEN
     RAISE EXCEPTION 'Forbidden: you are not linked to this student bill' USING ERRCODE = '42501';
   END IF;
@@ -488,7 +497,7 @@ BEGIN
     RAISE EXCEPTION 'Write keywords are not allowed in the console';
   END IF;
   SET LOCAL transaction_read_only = on;
-  EXECUTE 'SELECT coalesce(jsonb_agg(t), ''[]''::jsonb) FROM (' || q || ' LIMIT 1000) t' INTO r;
+  EXECUTE 'SELECT coalesce(jsonb_agg(t), ''[]''::jsonb) FROM (SELECT * FROM (' || q || ') _sub LIMIT 1000) t' INTO r;
   RETURN r;
 END $$;
 
@@ -639,7 +648,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE r RECORD; v UUID; nb INT := 0; np INT := 0; ne INT := 0; d DATE;
 BEGIN
   PERFORM public.acct_require(ARRAY['admin']);
-  FOR r IN SELECT * FROM public.fees WHERE voucher_id IS NULL AND total_fee > 0 AND coalesce(status,'') NOT IN ('voided','reversal') LOOP
+  FOR r IN SELECT * FROM public.fees WHERE voucher_id IS NULL AND total_fee > 0 AND coalesce(status,'') NOT IN ('voided','reversal','carried_forward') LOOP
     d := coalesce(NULLIF(r.date_ad,'')::DATE, r.created_at::DATE);
     BEGIN
       v := public.post_voucher('JOURNAL', d, r.date_bs, 'Backfill fee bill: ' || r.term_or_month,

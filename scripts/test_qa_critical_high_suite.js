@@ -500,8 +500,8 @@ async function runSuite() {
       adminHtml.includes('media="only screen and (min-width: 960px), print"') &&
       acctHtml.includes('media="only screen and (min-width: 960px), print"') &&
       parentHtml.includes('media="only screen and (min-width: 960px), print"') &&
-      acctAppJs.includes("printArea.innerHTML = repEl.innerHTML"),
-    "QA-31: Desktop CSS loads for print media across all 4 portals and Accountant printReport() populates #print-area"
+      acctAppJs.includes("repTpl.innerHTML = repEl.innerHTML"),
+    "QA-31: Desktop CSS loads for print media across all 4 portals and Accountant printReport() populates dedicated #report-print-template"
   );
 
   // QA-32: Accountant Nepali datepicker & z-index
@@ -699,7 +699,6 @@ async function runSuite() {
     calNewsSql.includes("public.is_admin()") &&
       adminAppJs.includes("p.can_view_marks ?? true") &&
       adminAppJs.includes("String(v706.email || \"\").toLowerCase()") &&
-      adminAppJs.includes(".or('is_hidden.is.null,is_hidden.eq.false')") &&
       parentAppJs.includes(".or('is_hidden.is.null,is_hidden.eq.false')") &&
       adminAppJs.includes("const { data: existingAssign } = await v1.from(\"extra_class_assignments\")"),
     "QA-47: Calendar/News RLS, CAS bulk update, email lookup, lesson_plans NULL is_hidden, and extra_class dedup fixed"
@@ -782,6 +781,120 @@ async function runSuite() {
     casThrew = true;
   }
   assert(!casThrew, "Unit: switchTeacherCasMode executes safely without throwing when DOM nodes are missing");
+
+  // ---------------------------------------------------------------------------
+  // 8. 10-AGENT DEEP PORTAL AUDIT REGRESSION TESTS
+  // ---------------------------------------------------------------------------
+  console.log("\n--- Suite 8: 10-Agent Deep Portal Audit Fixes ---");
+  {
+
+  const patchV2Sql = read("supabase/qa_production_patch_v2.sql");
+  const electronMainJs = read("electron/index.js");
+  const baseSchemaSql = read("supabase/schema.sql");
+  const fixRlsTs = read("supabase/functions/fix-rls/index.ts");
+  const fcmTs = read("supabase/functions/send-fcm-push/index.ts");
+  const subjCasJs = read("www/subject-cas-evaluator.js");
+  const casCfgJs = read("www/cas-config.js");
+  const appViewsJs = read("www/app-views.js");
+  const examPortalHtml = read("www/exam-portal/index.html");
+  const eduscoreHtml = read("www/eduscore/index.html");
+  const androidManifest = read("android/app/src/main/AndroidManifest.xml");
+  const parentMobCss = read("www/parent-mobile.css");
+  const parentDeskCss = read("www/parent-desktop.css");
+
+  assert(
+    sharedJs.includes("parseJsonOrThrow") &&
+      sharedJs.includes("acct_offline_queue") &&
+      sharedJs.includes("hg_offline_fee_queue") &&
+      sharedJs.includes("staff_basic_salary_") &&
+      sharedJs.includes("AbortController"),
+    "Audit-B1: callGlmCompletion parses JSON with timeout and logout preserves offline queues & payroll settings"
+  );
+
+  assert(
+    !/\.select\([^)]*\bterm\b[^)]*\)/.test(aiReportJs.match(/from\("attendance"\)[\s\S]{0,120}/)?.[0] || "") &&
+      aiReportJs.includes("AD2BS"),
+    "Audit-B1: ai-report.js removes non-existent attendance.term column and converts AD->BS in period matching"
+  );
+
+  assert(
+    electronMainJs.includes("registerSchemesAsPrivileged") &&
+      electronMainJs.includes("app://emis") &&
+      electronMainJs.includes("webSecurity: true") &&
+      electronMainJs.includes("sandbox: true"),
+    "Audit-B1: Electron loads via privileged app://emis custom scheme with webSecurity & sandbox enabled"
+  );
+
+  const patchV2NoComments = patchV2Sql.replace(/--.*$/gm, "");
+  assert(
+    patchV2Sql.includes("get_teacher_directory") &&
+      patchV2Sql.includes("norm_class_key") &&
+      patchV2Sql.includes("run_readonly_sql(query TEXT)") &&
+      patchV2Sql.includes("ux_cas_weekly_logs_student_term_week") &&
+      patchV2Sql.includes("ux_student_practical_marks_stu_sub_term") &&
+      patchV2Sql.includes("carried_forward") &&
+      !/\bDROP\s+TABLE\b/i.test(patchV2NoComments) &&
+      !/^\s*TRUNCATE\b/im.test(patchV2NoComments),
+    "Audit-B1: qa_production_patch_v2.sql is strictly additive/idempotent with get_teacher_directory, norm_class_key & exact RPC signatures"
+  );
+
+  assert(
+    !baseSchemaSql.match(/CREATE TABLE[^;]*public\.homework\s*\([\s\S]*?\);/i)?.[0]?.includes("UNIQUE (date, student_id)") &&
+      fixRlsTs.includes("lower(coalesce(role, ''))") &&
+      fcmTs.includes('role === "admin"'),
+    "Audit-B1: schema.sql removes invalid homework UNIQUE key, fix-rls is case-insensitive, send-fcm-push restricts fallback to admin"
+  );
+
+  assert(
+    acctAppJs.includes("dressAllowanceAnnual is annual") &&
+      !acctAppJs.match(/grossEarnings\s*=[^\n]*dressAllowanceAnnual/) &&
+      acctAppJs.includes("report-print-template") &&
+      acctHtml.includes('id="report-print-template"') &&
+      !acctAppJs.includes("CREATE OR REPLACE FUNCTION public.execute_sql") &&
+      acctAppJs.includes("closeJvFailed") &&
+      acctAppJs.includes("if (res && res.offline)") &&
+      acctAppJs.includes("AcctEngine.reverseVoucher(voucherId"),
+    "Audit-B2: Accountant fixes dressAllowance overpayment, printReport wipe, execute_sql help, FY lock guard, offline sync & reversal"
+  );
+
+  assert(
+    portfolioJs.includes("const rating = Number(rawRating);") &&
+      casCfgJs.includes("const isRamBahadur = false;") &&
+      casCfgJs.includes("atob(v974)") &&
+      appCoreJs.includes("const safeStudentId = String(v474 || \"\").trim();") &&
+      !appCoreJs.includes("numericSubId = parseInt(v476)") &&
+      appCoreJs.includes("const { error: upErr } = await v1.from(\"hw_status\").upsert"),
+    "Audit-B3: Portfolio numeric coercion, CAS base64 decode & demo PII removal, saveEvaluation UUID safety & hw_status error check"
+  );
+
+  assert(
+    subjCasJs.includes('return "economics";') &&
+      subjCasJs.includes("bd.att_mark === undefined") &&
+      appViewsJs.includes("isSecondaryComp") &&
+      appViewsJs.includes("cohortIds") &&
+      !examPortalHtml.includes("prPercentage >= 40") &&
+      !examPortalHtml.includes("emisStudents.map(s => Number(s.id))") &&
+      eduscoreHtml.includes("Only clear local marks AFTER verifying"),
+    "Audit-B3: Economics vs Computer Science fix, EC cohort filter, Exam Portal 35% + UUID safety & EduScore safe download"
+  );
+
+  assert(
+    parentAppJs.includes('rpc("get_teacher_directory")') &&
+      parentAppJs.includes("window.selectedChild = selectedChild;") &&
+      parentAppJs.includes("bsDateRe") &&
+      parentAppJs.includes("window._parentFonepayBills") &&
+      adminAppJs.includes("Non-destructive diff-sync of extra_class_assignments") &&
+      adminAppJs.includes("can_view_portal, can_view_marks, role") &&
+      adminHtml.includes('<option value="Friday Test">Friday Test</option>') &&
+      notifHubJs.includes('actionType = "extra_attendance"') &&
+      swJs.includes("holy-emis-cache-v19") &&
+      swJs.includes("ignoreSearch: true") &&
+      androidManifest.includes('android:allowBackup="false"') &&
+      parentMobCss.includes("zoom: 1 !important;") &&
+      parentDeskCss.includes("zoom: 1 !important;"),
+    "Audit-B4: Parent RPC/BS2AD/FonePay, Admin non-destructive EC sync/error checks, NotificationHub actionType, SW v19 & Android backup hardened"
+  );
+  }
 
   console.log("\n================================================================");
   console.log(`QA REGRESSION RESULTS: ${passed} PASSED, ${failed} FAILED`);

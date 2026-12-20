@@ -534,11 +534,15 @@ tbody tr:hover {
     }
 }
 
-/* Responsive sidebar overrides for Accountant Desktop */
-#nav-item-salary,
-#nav-item-parents,
-#nav-item-reports {
+/* Responsive sidebar overrides for Accountant Desktop (respect cashier RBAC hiding) */
+body:not(.role-cashier) #nav-item-salary,
+body:not(.role-cashier) #nav-item-parents,
+body:not(.role-cashier) #nav-item-reports {
     display: flex !important;
+}
+body.role-cashier #nav-item-salary,
+body.role-cashier #nav-item-reports {
+    display: none !important;
 }
 
 #nav-item-more {

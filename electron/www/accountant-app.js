@@ -160,14 +160,13 @@ async function loadStudentsDelta() {
     });
     cachedStudents = merged;
   }
-  // Reconcile against live active IDs so hard-deleted students don't stay as ghosts in cache
+  // Reconcile against live active IDs (paginated) so hard-deleted students don't stay as ghosts in cache
   if (cachedStudents.length > 0 && lastSync) {
     try {
-      const liveIds = await safeQuery(
-        v1.from("students").select("id").or("is_deleted.is.null,is_deleted.eq.false"),
-        "students"
+      const liveIds = await fetchAllPaginated(
+        (s, e) => v1.from("students").select("id").or("is_deleted.is.null,is_deleted.eq.false").range(s, e)
       );
-      if (Array.isArray(liveIds)) {
+      if (Array.isArray(liveIds) && liveIds.length > 0) {
         const liveSet = new Set(liveIds.map(r => String(r.id)));
         cachedStudents = cachedStudents.filter(s => liveSet.has(String(s.id)));
       }
@@ -322,8 +321,11 @@ async function loadInitialData() {
     }
     
     window.renderCurrentTab();
-    document.getElementById("student-search")?.addEventListener("input", renderStudents);
-    document.getElementById("parent-search")?.addEventListener("input", renderParents);
+    if (!window._acctSearchListenersBound) {
+      window._acctSearchListenersBound = true;
+      document.getElementById("student-search")?.addEventListener("input", renderStudents);
+      document.getElementById("parent-search")?.addEventListener("input", renderParents);
+    }
   } catch (v18) {
     console.error("Load error:", v18);
     toast("Failed to load some data.");
@@ -360,6 +362,11 @@ window.renderCurrentTab = function () {
   lucide.createIcons();
 };
 window.switchTab = function (v19, v20 = true) {
+  const userRole = String(window.currentUserProfile?.role || "").toLowerCase();
+  if (userRole === "cashier" && ["salary", "reports", "accounting", "more"].includes(v19)) {
+    toast("Access restricted for Cashier role.");
+    v19 = "dashboard";
+  }
   if (v20 && currentTab !== v19) {
     history.pushState({
       tab: v19
@@ -474,7 +481,7 @@ function renderDashboard() {
     const dStr = v60.date ? v60.date.split("T")[0] : "";
     return dStr >= currentAdMonthStart;
   }).reduce((v61, v62) => v61 + Number(v62.amount || 0), 0);
-  const v46 = allFees.filter(f => f.status !== 'voided' && f.status !== 'reversal').reduce((v63, v64) => v63 + Math.max(0, (Number(v64.total_fee) || 0) - (Number(v64.paid_amount) || 0)), 0);
+  const v46 = allFees.filter(f => f.status !== 'voided' && f.status !== 'reversal' && f.status !== 'carried_forward').reduce((v63, v64) => v63 + Math.max(0, (Number(v64.total_fee) || 0) - (Number(v64.paid_amount) || 0)), 0);
   const v47 = document.getElementById("today-collection");
   if (v47) {
     v47.innerText = "Rs. " + v40.toLocaleString();
@@ -1510,7 +1517,7 @@ window.generateParentStatement = function (v251) {
   const v254 = allStudents.filter(v261 => v253.includes(v261.id));
   let v255 = 0;
   const v256 = v254.map(v262 => {
-    const v263 = allFees.filter(v265 => v265.student_id === v262.id);
+    const v263 = allFees.filter(v265 => v265.student_id === v262.id && v265.status !== "voided" && v265.status !== "reversal" && v265.status !== "carried_forward");
     const v264 = v263.reduce((v266, v267) => v266 + ((v267.total_fee || 0) - (v267.paid_amount || 0)), 0);
     v255 += v264;
     return "\n            <div style=\"margin-bottom:1.5rem; border:1px solid #e2e8f0; border-radius:0.75rem; overflow:hidden;\">\n                <div style=\"background:var(--primary-light); padding:0.75rem 1rem; display:flex; justify-content:space-between; align-items:center;\">\n                    <strong style=\"color:var(--primary);\">" + escapeHtml(v262.name) + " (Class " + escapeHtml(v262.class.replace("Grade ", "")) + ")</strong>\n                    <span style=\"font-weight:700; color:" + (v264 > 0 ? "#dc2626" : "#10b981") + ";\">Due: Rs. " + v264 + "</span>\n                </div>\n                <table style=\"width:100%; border-collapse:collapse; font-size:0.85rem;\">\n                    <thead>\n                        <tr style=\"text-align:left; background:#f8fafc; border-bottom:1px solid #e2e8f0;\">\n                            <th style=\"padding:0.5rem 1rem;\">Description</th>\n                            <th style=\"padding:0.5rem 1rem; text-align:right;\">Total</th>\n                            <th style=\"padding:0.5rem 1rem; text-align:right;\">Paid</th>\n                            <th style=\"padding:0.5rem 1rem; text-align:right;\">Actions</th>\n                        </tr>\n                    </thead>\n                    <tbody>\n                        " + (v263.length === 0 ? "<tr><td colspan=\"4\" style=\"padding:1rem; text-align:center; color:var(--text-muted);\">No fee records</td></tr>" : v263.map(v268 => {
@@ -1549,7 +1556,7 @@ window.printStatement = async function (v270) {
         v280 += "--------------------------------\n\n";
         let v281 = 0;
         for (const v282 of v273) {
-          const v283 = allFees.filter(v285 => v285.student_id === v282.id);
+          const v283 = allFees.filter(v285 => v285.student_id === v282.id && v285.status !== "voided" && v285.status !== "reversal" && v285.status !== "carried_forward");
           const v284 = v283.reduce((v286, v287) => v286 + ((v287.total_fee || 0) - (v287.paid_amount || 0)), 0);
           v281 += v284;
           v280 += "👤 *" + v282.name + "* (Class " + v282.class.replace("Grade ", "") + ")\n";
@@ -1600,7 +1607,7 @@ window.printStatement = async function (v270) {
     if (v294) {
       let v295 = 0;
       let v296 = v273.map(v298 => {
-        const v299 = allFees.filter(v302 => v302.student_id === v298.id);
+        const v299 = allFees.filter(v302 => v302.student_id === v298.id && v302.status !== "voided" && v302.status !== "reversal" && v302.status !== "carried_forward");
         const v300 = v299.reduce((v303, v304) => v303 + ((v304.total_fee || 0) - (v304.paid_amount || 0)), 0);
         v295 += v300;
         const v301 = v299.map(v305 => "\n                    <tr style=\"border-bottom: 1px solid #f1f5f9;\">\n                        <td style=\"padding: 8px;\">" + escapeHtml(v305.term_or_month) + "</td>\n                        <td style=\"padding: 8px; text-align: right;\">Rs. " + v305.total_fee + "</td>\n                        <td style=\"padding: 8px; text-align: right; color:#16a34a; font-weight:700;\">Rs. " + v305.paid_amount + "</td>\n                        <td style=\"padding: 8px; text-align: right; color:#dc2626; font-weight:700;\">Rs. " + (v305.total_fee - v305.paid_amount) + "</td>\n                    </tr>\n                ").join("");
@@ -1628,36 +1635,43 @@ window.printReceipt = function (v306, v307, v308 = null) {
   let v313 = v309.paid_amount || 0;
   let v314 = v309.term_or_month;
   let v315 = formatDateLabel(getLocalToday());
+  let txDateRaw = getLocalToday();
   if (v308) {
     const v320 = allTransactions.find(v321 => v321.id === v308);
     if (v320) {
-      v311 = "VCH-" + (v320.voucher_no || "000");
-      v313 = v320.amount || 0;
-      v315 = formatDateLabel(v320.created_at.split("T")[0]);
+      v311 = v320.receipt_no || ("VCH-" + (v320.voucher_no || "000"));
+      v313 = Number(v320.amount || 0);
+      txDateRaw = (v320.paid_on || (v320.created_at || "").split("T")[0] || getLocalToday());
+      v315 = formatDateLabel(txDateRaw);
     }
   } else {
-    const v322 = allTransactions.find(v323 => v323.fee_id === v309.id);
+    const v322 = allTransactions.find(v323 => v323.fee_id === v309.id && v323.status !== "voided" && v323.status !== "reversal");
     if (v322) {
-      v311 = "VCH-" + (v322.voucher_no || "000");
+      v311 = v322.receipt_no || ("VCH-" + (v322.voucher_no || "000"));
+      txDateRaw = (v322.paid_on || (v322.created_at || "").split("T")[0] || getLocalToday());
+      v315 = formatDateLabel(txDateRaw);
     }
   }
-  const v316 = v309.total_fee || 0;
-  const v317 = Math.max(0, v316 - v313);
+  const v316 = Number(v309.total_fee || 0);
+  const cumulativePaid = Number(v309.paid_amount || 0);
+  const v317 = Math.max(0, v316 - cumulativePaid);
   const schoolPan = window.AcctEngine?.getCachedPan?.() || "";
   const panLine = schoolPan ? `<p style="margin:2px 0 0 0; font-size:0.72rem; color:#475569; font-weight:700;">PAN No.: ${escapeHtml(schoolPan)}</p>` : "";
   const printedMap = (() => { try { return JSON.parse(localStorage.getItem("hg_printed_receipts_v1") || "{}"); } catch (_) { return {}; } })();
   const printCount = Number(printedMap[v311] || 0);
   const copyTag = printCount > 0 ? `<span style="display:inline-block;margin-top:4px;padding:2px 8px;border:1px solid #b45309;color:#b45309;font-size:0.68rem;font-weight:800;border-radius:4px;">COPY OF ORIGINAL (Print #${printCount + 1})</span>` : "";
   const cnTag = Number(v313) < 0 ? `<span style="display:inline-block;margin-left:6px;padding:2px 6px;background:#fef3c7;color:#92400e;font-size:0.68rem;font-weight:800;border-radius:4px;">CREDIT NOTE (CN)</span>` : "";
-  window._pendingReceiptPrintArgs = [v306, v307, v311, v312, v313, String(v314 || ""), v316, (v316 - v313)];
-  openModal("\n        <div class=\"modal-handle\"></div>\n        <div style=\"text-align:center; margin-bottom:1.5rem;\">\n            <h2 style=\"color:var(--primary); margin:0;\">Receipt Print Preview</h2>\n            <p style=\"font-size:0.8rem; color:var(--text-muted);\">Review receipt details before printing</p>\n        </div>\n        <div style=\"border:1px solid #e2e8f0; border-radius:0.75rem; padding:1.5rem; background:white; font-family:'Inter', sans-serif; color:#334155; margin-bottom:1.5rem; box-shadow:inset 0 2px 4px rgba(0,0,0,0.02);\">\n            <!-- School Header -->\n            <div style=\"text-align:center; border-bottom:2px solid var(--primary); padding-bottom:0.75rem; margin-bottom:1rem;\">\n                <h4 style=\"margin:0; color:var(--primary); font-size:1.1rem;\"><span class=\"school-name-text\">Holy Garden English Secondary School</span></h4>\n                <p style=\"margin:2px 0 0 0; font-size:0.75rem; color:var(--text-muted);\">Official Payment Receipt" + cnTag + "</p>" + panLine + copyTag + "\n            </div>\n            <!-- Details Grid -->\n            <div style=\"display:flex; justify-content:space-between; font-size:0.8rem; margin-bottom:1rem; line-height:1.4;\">\n                <div>\n                    <strong style=\"color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;\">Student Details</strong>\n                    <div style=\"font-weight:700; color:var(--primary); margin-top:2px;\">" + escapeHtml(v310.name) + "</div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted);\">Class " + escapeHtml(String(v310.class || "").replace("Grade ", "")) + " | Roll " + escapeHtml(String(v310.roll || "")) + "</div>\n                </div>\n                <div style=\"text-align:right;\">\n                    <strong style=\"color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;\">Receipt Details</strong>\n                    <div style=\"font-weight:700; margin-top:2px;\">Date: " + escapeHtml(v315) + "</div>\n                    <div>Receipt #: <strong style=\"font-family:monospace;\">" + escapeHtml(v311) + "</strong></div>\n                    <div>Bill #: <strong style=\"font-family:monospace;\">" + escapeHtml(v312) + "</strong></div>\n                </div>\n            </div>\n            <!-- Payment details table -->\n            <table style=\"width:100%; border-collapse:collapse; font-size:0.8rem; margin-top:1rem; border-top:1px solid #e2e8f0;\">\n                <thead>\n                    <tr style=\"text-align:left; background:#f8fafc; border-bottom:1px solid #e2e8f0;\">\n                        <th style=\"padding:0.5rem; color:var(--text-muted);\">Description</th>\n                        <th style=\"padding:0.5rem; text-align:right; color:var(--text-muted);\">Total Bill</th>\n                        <th style=\"padding:0.5rem; text-align:right; color:var(--text-muted);\">Paid</th>\n                        <th style=\"padding:0.5rem; text-align:right; color:var(--text-muted);\">Due</th>\n                    </tr>\n                </thead>\n                <tbody>\n                    <tr>\n                        <td style=\"padding:0.75rem 0.5rem; font-weight:600;\">" + escapeHtml(v314) + "</td>\n                        <td style=\"padding:0.75rem 0.5rem; text-align:right;\">Rs. " + v316 + "</td>\n                        <td style=\"padding:0.75rem 0.5rem; text-align:right; color:#16a34a; font-weight:700;\">Rs. " + v313 + "</td>\n                        <td style=\"padding:0.75rem 0.5rem; text-align:right; color:#dc2626; font-weight:700;\">Rs. " + (v316 - v313) + "</td>\n                    </tr>\n                </tbody>\n            </table>\n        </div>\n        <div style=\"display:flex; gap:0.5rem;\">\n            <button class=\"btn btn-primary\" style=\"flex:1\" onclick=\"window.triggerReceiptPrint(...(window._pendingReceiptPrintArgs || []))\">\n                <i data-lucide=\"printer\" style=\"width:16px; height:16px; margin-right:6px;\"></i> Print Receipt\n            </button>\n            <button class=\"btn btn-ghost\" style=\"flex:1; border:1px solid #e2e8f0;\" onclick=\"closeModal()\">Cancel</button>\n        </div>\n    ");
+  window._pendingReceiptPrintArgs = [v306, v307, v311, v312, v313, String(v314 || ""), v316, v317, v315];
+  openModal("\n        <div class=\"modal-handle\"></div>\n        <div style=\"text-align:center; margin-bottom:1.5rem;\">\n            <h2 style=\"color:var(--primary); margin:0;\">Receipt Print Preview</h2>\n            <p style=\"font-size:0.8rem; color:var(--text-muted);\">Review receipt details before printing</p>\n        </div>\n        <div style=\"border:1px solid #e2e8f0; border-radius:0.75rem; padding:1.5rem; background:white; font-family:'Inter', sans-serif; color:#334155; margin-bottom:1.5rem; box-shadow:inset 0 2px 4px rgba(0,0,0,0.02);\">\n            <!-- School Header -->\n            <div style=\"text-align:center; border-bottom:2px solid var(--primary); padding-bottom:0.75rem; margin-bottom:1rem;\">\n                <h4 style=\"margin:0; color:var(--primary); font-size:1.1rem;\"><span class=\"school-name-text\">Holy Garden English Secondary School</span></h4>\n                <p style=\"margin:2px 0 0 0; font-size:0.75rem; color:var(--text-muted);\">Official Payment Receipt" + cnTag + "</p>" + panLine + copyTag + "\n            </div>\n            <!-- Details Grid -->\n            <div style=\"display:flex; justify-content:space-between; font-size:0.8rem; margin-bottom:1rem; line-height:1.4;\">\n                <div>\n                    <strong style=\"color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;\">Student Details</strong>\n                    <div style=\"font-weight:700; color:var(--primary); margin-top:2px;\">" + escapeHtml(v310.name) + "</div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted);\">Class " + escapeHtml(String(v310.class || "").replace("Grade ", "")) + " | Roll " + escapeHtml(String(v310.roll || "")) + "</div>\n                </div>\n                <div style=\"text-align:right;\">\n                    <strong style=\"color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;\">Receipt Details</strong>\n                    <div style=\"font-weight:700; margin-top:2px;\">Date: " + escapeHtml(v315) + "</div>\n                    <div>Receipt #: <strong style=\"font-family:monospace;\">" + escapeHtml(v311) + "</strong></div>\n                    <div>Bill #: <strong style=\"font-family:monospace;\">" + escapeHtml(v312) + "</strong></div>\n                </div>\n            </div>\n            <!-- Payment details table -->\n            <table style=\"width:100%; border-collapse:collapse; font-size:0.8rem; margin-top:1rem; border-top:1px solid #e2e8f0;\">\n                <thead>\n                    <tr style=\"text-align:left; background:#f8fafc; border-bottom:1px solid #e2e8f0;\">\n                        <th style=\"padding:0.5rem; color:var(--text-muted);\">Description</th>\n                        <th style=\"padding:0.5rem; text-align:right; color:var(--text-muted);\">Total Bill</th>\n                        <th style=\"padding:0.5rem; text-align:right; color:var(--text-muted);\">Paid</th>\n                        <th style=\"padding:0.5rem; text-align:right; color:var(--text-muted);\">Due</th>\n                    </tr>\n                </thead>\n                <tbody>\n                    <tr>\n                        <td style=\"padding:0.75rem 0.5rem; font-weight:600;\">" + escapeHtml(v314) + "</td>\n                        <td style=\"padding:0.75rem 0.5rem; text-align:right;\">Rs. " + v316 + "</td>\n                        <td style=\"padding:0.75rem 0.5rem; text-align:right; color:#16a34a; font-weight:700;\">Rs. " + v313 + "</td>\n                        <td style=\"padding:0.75rem 0.5rem; text-align:right; color:#dc2626; font-weight:700;\">Rs. " + v317 + "</td>\n                    </tr>\n                </tbody>\n            </table>\n        </div>\n        <div style=\"display:flex; gap:0.5rem;\">\n            <button class=\"btn btn-primary\" style=\"flex:1\" onclick=\"window.triggerReceiptPrint(...(window._pendingReceiptPrintArgs || []))\">\n                <i data-lucide=\"printer\" style=\"width:16px; height:16px; margin-right:6px;\"></i> Print Receipt\n            </button>\n            <button class=\"btn btn-ghost\" style=\"flex:1; border:1px solid #e2e8f0;\" onclick=\"closeModal()\">Cancel</button>\n        </div>\n    ");
   lucide.createIcons();
 };
-window.triggerReceiptPrint = async function (v324, v325, v326, v327, v328, v329, v330, v331) {
+window.triggerReceiptPrint = async function (v324, v325, v326, v327, v328, v329, v330, v331, receiptDateLabel = null) {
   const v332 = allStudents.find(v345 => v345.id === v325);
   if (!v332) {
     return;
   }
+  const finalDateLabel = receiptDateLabel || formatDateLabel(getLocalToday());
+  const isCreditNote = Number(v328) < 0;
   if (window.Capacitor && window.Capacitor.isNativePlatform()) {
     try {
       const {
@@ -1672,7 +1686,7 @@ window.triggerReceiptPrint = async function (v324, v325, v326, v327, v328, v329,
             const taxDetails = parts[1].replace("]", "").split(", ");
             taxLine = "\nBase Fee: " + taxDetails[0].replace("Rs. ", "Rs.") + "\nTax (3%): " + taxDetails[1].replace("3% Edu Tax: Rs. ", "Rs.");
         }
-        const v347 = "🧾 *Holy Garden Secondary School*\n--------------------------------\n*OFFICIAL PAYMENT RECEIPT*\n\n*Student Details:*\nName: " + v332.name + "\nClass: " + v332.class.replace("Grade ", "") + " | Roll: " + v332.roll + "\n\n*Receipt Details:*\nDate: " + formatDateLabel(getLocalToday()) + "\nReceipt #: " + v326 + "\nBill #: " + v327 + "\n\n*Transaction Summary:*\nFee Name: " + feeNameFormatted + taxLine + "\nTotal Bill: Rs. " + v330 + "\nPaid Amount: Rs. " + v328 + "\nBalance Due: Rs. " + v331 + "\n\nThank you for your payment!";
+        const v347 = "🧾 *Holy Garden Secondary School*\n--------------------------------\n*" + (isCreditNote ? "CREDIT NOTE (CN)" : "OFFICIAL PAYMENT RECEIPT") + "*\n\n*Student Details:*\nName: " + v332.name + "\nClass: " + String(v332.class || "").replace("Grade ", "") + " | Roll: " + (v332.roll || "") + "\n\n*Receipt Details:*\nDate: " + finalDateLabel + "\nReceipt #: " + v326 + "\nBill #: " + v327 + "\n\n*Transaction Summary:*\nFee Name: " + feeNameFormatted + taxLine + "\nTotal Bill: Rs. " + v330 + "\nPaid Amount: Rs. " + v328 + "\nBalance Due: Rs. " + v331 + "\n\nThank you for your payment!";
         await v346.share({
           title: "Receipt " + v326,
           text: v347,
@@ -1694,11 +1708,19 @@ window.triggerReceiptPrint = async function (v324, v325, v326, v327, v328, v329,
   }
   let v334 = document.getElementById("receipt-print-template");
   let v335 = document.getElementById("statement-print-template");
+  let v335b = document.getElementById("salary-print-template");
+  let v335c = document.getElementById("report-print-template");
   if (v334) {
     v334.style.display = "block";
   }
   if (v335) {
     v335.style.display = "none";
+  }
+  if (v335b) {
+    v335b.style.display = "none";
+  }
+  if (v335c) {
+    v335c.style.display = "none";
   }
   const v336 = document.getElementById("print-student-name");
   if (v336) {
@@ -1706,11 +1728,11 @@ window.triggerReceiptPrint = async function (v324, v325, v326, v327, v328, v329,
   }
   const v337 = document.getElementById("print-student-class");
   if (v337) {
-    v337.innerText = "Class: " + v332.class.replace("Grade ", "") + " | Roll: " + v332.roll;
+    v337.innerText = "Class: " + String(v332.class || "").replace("Grade ", "") + " | Roll: " + (v332.roll || "");
   }
   const v338 = document.getElementById("print-date");
   if (v338) {
-    v338.innerText = formatDateLabel(getLocalToday());
+    v338.innerText = finalDateLabel;
   }
   const v339 = document.getElementById("print-receipt-id");
   if (v339) {
@@ -1724,13 +1746,13 @@ window.triggerReceiptPrint = async function (v324, v325, v326, v327, v328, v329,
   if (v341) {
     if (v329.includes(" [Base: ")) {
       const parts = v329.split(" [Base: ");
-      const baseName = parts[0];
+      const baseName = escapeHtml(parts[0]);
       const taxDetails = parts[1].replace("]", "").split(", ");
-      const baseAmt = taxDetails[0];
-      const taxAmt = taxDetails[1].replace("3% Edu Tax: ", "");
-      v341.innerHTML = baseName + "<br><small style='color:#666;'>Base Fee: " + baseAmt + "<br>Education Equity Tax (3%): " + taxAmt + "</small>";
+      const baseAmt = escapeHtml(taxDetails[0] || "");
+      const taxAmt = escapeHtml((taxDetails[1] || "").replace("3% Edu Tax: ", ""));
+      v341.innerHTML = baseName + (isCreditNote ? " [CREDIT NOTE]" : "") + "<br><small style='color:#666;'>Base Fee: " + baseAmt + "<br>Education Equity Tax (3%): " + taxAmt + "</small>";
     } else {
-      v341.innerText = v329;
+      v341.innerText = v329 + (isCreditNote ? " [CREDIT NOTE]" : "");
     }
   }
   const v342 = document.getElementById("print-total");
@@ -2447,7 +2469,8 @@ window.updateSalaryRowCalculation = function (v514) {
   }
   v516.leaveSaveAmount = Math.round(v516.leaveSaveDays * (v516.basic / 30) * 100) / 100;
   v516.leaveLossAmount = Math.round(v516.leaveLossDays * (v516.basic / 30) * 100) / 100;
-  v516.grossEarnings = v516.basic + (v516.lagani||0) + (v516.incentive||0) + (v516.principalAllowance||0) + (v516.durgamBhatta||0) + (v516.dressAllowanceAnnual||0) + v516.mahangi + v516.dashain + v516.extra + v516.leaveSaveAmount - v516.leaveLossAmount;
+  // ACCT-05: dressAllowanceAnnual is annual — tax-only, never added into monthly grossEarnings or GL payroll JV
+  v516.grossEarnings = v516.basic + (v516.lagani||0) + (v516.incentive||0) + (v516.principalAllowance||0) + (v516.durgamBhatta||0) + v516.mahangi + v516.dashain + v516.extra + v516.leaveSaveAmount - v516.leaveLossAmount;
   v516.grossEarnings = Math.round(v516.grossEarnings * 100) / 100;
   v516.grandTotal = v516.grossEarnings - v516.advance - v516.deduction;
   v516.grandTotal = Math.round(v516.grandTotal * 100) / 100;
@@ -2455,13 +2478,13 @@ window.updateSalaryRowCalculation = function (v514) {
     if (v516.ssfEnrolled) {
       v516.retirementContribution = Math.round(v516.basic * 0.11 * 100) / 100;
       v516.employerContribution = Math.round(v516.basic * 0.2 * 100) / 100;
-    } else if (v516.pfEnrolled) {
+    } else if (v516.pfEnrolled || v516.kskEnrolled) {
       v516.retirementContribution = Math.round(v516.basic * 0.1 * 100) / 100;
       v516.employerContribution = Math.round(v516.basic * 0.1 * 100) / 100;
     }
   } else if (v516.ssfEnrolled) {
     v516.employerContribution = Math.round(v516.basic * 0.2 * 100) / 100;
-  } else if (v516.pfEnrolled) {
+  } else if (v516.pfEnrolled || v516.kskEnrolled) {
     v516.employerContribution = Math.round(v516.basic * 0.1 * 100) / 100;
   } else {
     v516.employerContribution = 0;
@@ -2650,7 +2673,7 @@ window.saveSalaryVoucher = async function () {
   try {
     toast("Saving salary distribution voucher...");
     const v560 = window.currentUserProfile?.id;
-    const v561 = allExpenditures.find(v563 => v563.category === "Salary" && v563.description && v563.description.startsWith(v556));
+    const v561 = allExpenditures.find(v563 => v563.category === "Salary" && v563.status !== "voided" && v563.description && v563.description.startsWith(v556));
     let v562;
     if (v561) {
       v562 = await v1.from("expenditures").update({
@@ -2726,43 +2749,35 @@ window.saveSalaryVoucher = async function () {
           { account_id: reserveAccount.id, debit_amount: 0, credit_amount: totalEmployerContrib, remarks: "Employer SSF/EPF Payable (20%/10%)" }
         ] : [];
         if (creditLines.length > 0) {
-          let postedViaRpc = false;
           if (AcctEngine.ledgerReady() && typeof AcctEngine.postVoucher === "function") {
+            const payrollNarration = "Staff Payroll Voucher for " + salaryState.month + " " + salaryState.year;
             try {
-              const rpcItems = [{ account_id: salaryAccount.id, debit: totalGross, credit: 0, remarks: "Gross Staff Salary" }]
-                .concat(creditLines.map(cl => ({ account_id: cl.account_id, debit: 0, credit: cl.credit_amount, remarks: cl.remarks })))
-                .concat(extraEmployerLines.map(el => ({ account_id: el.account_id, debit: el.debit_amount, credit: el.credit_amount, remarks: el.remarks })));
-              await AcctEngine.postVoucher({
-                type: "JOURNAL",
-                dateAd: currentAdDate,
-                dateBs: typeof currentBsDate === "string" ? currentBsDate : getLocalToday(),
-                narration: "Staff Payroll Voucher for " + salaryState.month + " " + salaryState.year,
-                items: rpcItems,
-                sourceType: "salary_voucher"
-              });
-              postedViaRpc = true;
-            } catch (_) {}
-          }
-          if (!postedViaRpc && matchedFy) {
-            const serial = "VOUCH-" + Date.now().toString().slice(-6);
-            const currentUserId = window.currentUserProfile?.id || window.currentUser?.id || null;
-            const { data: vData, error: vErr } = await v1.from("vouchers").insert({
-              fiscal_year_id: matchedFy.id,
-              voucher_number: serial,
-              voucher_type: "JOURNAL",
-              date_ad: currentAdDate,
-              date_bs: typeof currentBsDate === "string" ? currentBsDate : getLocalToday(),
-              narration: "Staff Payroll Voucher for " + salaryState.month + " " + salaryState.year,
-              created_by: currentUserId
-            }).select();
-            if (!vErr && vData && vData[0]) {
-              const vId = vData[0].id;
-              await v1.from("voucher_items").insert(
-                [{ voucher_id: vId, account_id: salaryAccount.id, debit_amount: totalGross, credit_amount: 0, remarks: "Gross Staff Salary" }]
-                  .concat(creditLines.map(cl => ({ ...cl, voucher_id: vId })))
-                  .concat(extraEmployerLines.map(el => ({ ...el, voucher_id: vId })))
-              );
+              const { data: priorVouchers } = await v1.from("vouchers")
+                .select("id, is_cancelled")
+                .eq("source_type", "salary_voucher")
+                .eq("narration", payrollNarration)
+                .eq("is_cancelled", false);
+              if (Array.isArray(priorVouchers) && typeof AcctEngine.reverseVoucher === "function") {
+                for (const pv of priorVouchers) {
+                  await AcctEngine.reverseVoucher(pv.id, "Superseded by updated payroll voucher (" + payrollNarration + ")");
+                }
+              }
+            } catch (revErr) {
+              console.warn("Prior payroll JV reversal warning:", revErr);
             }
+            const rpcItems = [{ account_id: salaryAccount.id, debit: totalGross, credit: 0, remarks: "Gross Staff Salary" }]
+              .concat(creditLines.map(cl => ({ account_id: cl.account_id, debit: 0, credit: cl.credit_amount, remarks: cl.remarks })))
+              .concat(extraEmployerLines.map(el => ({ account_id: el.account_id, debit: el.debit_amount, credit: el.credit_amount, remarks: el.remarks })));
+            await AcctEngine.postVoucher({
+              type: "JOURNAL",
+              dateAd: currentAdDate,
+              dateBs: typeof currentBsDate === "string" ? currentBsDate : getLocalToday(),
+              narration: payrollNarration,
+              items: rpcItems,
+              sourceType: "salary_voucher"
+            });
+          } else {
+            throw new Error("Accounting ledger RPC is not ready — GL payroll JV skipped safely (no unsafe direct insert).");
           }
         }
       }
@@ -2886,7 +2901,8 @@ window.printSalaryVoucher = function () {
     v587 += v591.tax || 0;
     v588 += v591.netAmount || 0;
   });
-  openModal("\n        <div class=\"modal-handle\"></div>\n        <div style=\"text-align:center; margin-bottom:1rem;\">\n            <h2 style=\"color:var(--primary); margin:0; font-size:1.15rem;\">Salary Voucher Print Preview</h2>\n            <p style=\"font-size:0.75rem; color:var(--text-muted);\">Review details before printing</p>\n        </div>\n        \n        <div style=\"max-height: 50vh; overflow-x: auto; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 0.75rem; padding: 1rem; background: white; margin-bottom: 1.25rem; box-shadow: inset 0 2px 4px rgba(0,0,0,0.02);\">\n            <div style=\"min-width: 950px; font-family:'Inter', sans-serif;\">\n                <!-- Header -->\n                <div style=\"text-align: center; margin-bottom: 1rem; border-bottom: 2px solid #000; padding-bottom: 0.5rem;\">\n                    <h3 style=\"margin: 0; color: #000; font-size: 1.2rem; font-weight:800;\"><span class=\"school-name-text\">Holy Garden English Secondary School</span></h3>\n                    <p style=\"margin: 2px 0; font-size: 0.7rem; color: #444;\">Byasi, Bhaktapur-2 | Tel: 016616748</p>\n                    <h4 style=\"margin: 4px 0 0 0; font-size: 0.9rem; text-transform: uppercase; font-weight:700;\">" + v575 + "</h4>\n                </div>\n                \n                <!-- Table -->\n                <table style=\"width: 100%; border-collapse: collapse; font-size: 0.65rem; border: 1px solid #cbd5e1;\">\n                    <thead>\n                        <tr style=\"background: #f8fafc; border-bottom: 1px solid #cbd5e1; font-weight:700;\">\n                            <th style=\"padding: 6px; text-align: center; border: 1px solid #cbd5e1;\">S.N.</th>\n                            <th style=\"padding: 6px; text-align: left; border: 1px solid #cbd5e1;\">Post</th>\n                            <th style=\"padding: 6px; text-align: left; border: 1px solid #cbd5e1;\">Name</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Basic</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Mahangi</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Advance</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Deduction</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Dashain</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Extra</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Leave (+)</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Leave (-)</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1; color:var(--primary);\">Gross</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Grand</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Tax</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Net</th>\n                        </tr>\n                    </thead>\n                    <tbody>\n                        " + v576 + "\n                    </tbody>\n                    <tfoot style=\"font-weight:bold; background:#f8fafc;\">\n                        <tr style=\"border-top: 1px solid #cbd5e1;\">\n                            <td colspan=\"3\" style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Total:</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v577.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v578.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v579.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v580.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v581.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v582.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v583.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v584.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1; color:var(--primary);\">" + v585.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v586.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v587.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1; color:#0369a1;\">" + v588.toFixed(2) + "</td>\n                        </tr>\n                    </tfoot>\n                </table>\n            </div>\n        </div>\n\n        <div style=\"display:flex; gap:0.5rem;\">\n            <button class=\"btn btn-primary\" style=\"flex:1\" onclick=\"window.triggerSalaryPrint('" + v575.replace(/'/g, "\\'") + "', '" + v576.replace(/'/g, "\\'").replace(/\n/g, "") + "', " + v577 + ", " + v578 + ", " + v579 + ", " + v580 + ", " + v581 + ", " + v582 + ", " + v583 + ", " + v584 + ", " + v585 + ", " + v586 + ", " + v587 + ", " + v588 + ")\">\n                <i data-lucide=\"printer\" style=\"width:16px; height:16px; margin-right:6px;\"></i> Print Voucher\n            </button>\n            <button class=\"btn btn-ghost\" style=\"flex:1; border:1px solid #e2e8f0;\" onclick=\"closeModal()\">Cancel</button>\n        </div>\n    ");
+  window._pendingSalaryPrintArgs = [v575, v576, v577, v578, v579, v580, v581, v582, v583, v584, v585, v586, v587, v588];
+  openModal("\n        <div class=\"modal-handle\"></div>\n        <div style=\"text-align:center; margin-bottom:1rem;\">\n            <h2 style=\"color:var(--primary); margin:0; font-size:1.15rem;\">Salary Voucher Print Preview</h2>\n            <p style=\"font-size:0.75rem; color:var(--text-muted);\">Review details before printing</p>\n        </div>\n        \n        <div style=\"max-height: 50vh; overflow-x: auto; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 0.75rem; padding: 1rem; background: white; margin-bottom: 1.25rem; box-shadow: inset 0 2px 4px rgba(0,0,0,0.02);\">\n            <div style=\"min-width: 950px; font-family:'Inter', sans-serif;\">\n                <!-- Header -->\n                <div style=\"text-align: center; margin-bottom: 1rem; border-bottom: 2px solid #000; padding-bottom: 0.5rem;\">\n                    <h3 style=\"margin: 0; color: #000; font-size: 1.2rem; font-weight:800;\"><span class=\"school-name-text\">Holy Garden English Secondary School</span></h3>\n                    <p style=\"margin: 2px 0; font-size: 0.7rem; color: #444;\">Byasi, Bhaktapur-2 | Tel: 016616748</p>\n                    <h4 style=\"margin: 4px 0 0 0; font-size: 0.9rem; text-transform: uppercase; font-weight:700;\">" + v575 + "</h4>\n                </div>\n                \n                <!-- Table -->\n                <table style=\"width: 100%; border-collapse: collapse; font-size: 0.65rem; border: 1px solid #cbd5e1;\">\n                    <thead>\n                        <tr style=\"background: #f8fafc; border-bottom: 1px solid #cbd5e1; font-weight:700;\">\n                            <th style=\"padding: 6px; text-align: center; border: 1px solid #cbd5e1;\">S.N.</th>\n                            <th style=\"padding: 6px; text-align: left; border: 1px solid #cbd5e1;\">Post</th>\n                            <th style=\"padding: 6px; text-align: left; border: 1px solid #cbd5e1;\">Name</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Basic</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Mahangi</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Advance</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Deduction</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Dashain</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Extra</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Leave (+)</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Leave (-)</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1; color:var(--primary);\">Gross</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Grand</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Tax</th>\n                            <th style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Net</th>\n                        </tr>\n                    </thead>\n                    <tbody>\n                        " + v576 + "\n                    </tbody>\n                    <tfoot style=\"font-weight:bold; background:#f8fafc;\">\n                        <tr style=\"border-top: 1px solid #cbd5e1;\">\n                            <td colspan=\"3\" style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">Total:</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v577.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v578.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v579.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v580.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v581.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v582.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v583.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v584.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1; color:var(--primary);\">" + v585.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v586.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1;\">" + v587.toFixed(2) + "</td>\n                            <td style=\"padding: 6px; text-align: right; border: 1px solid #cbd5e1; color:#0369a1;\">" + v588.toFixed(2) + "</td>\n                        </tr>\n                    </tfoot>\n                </table>\n            </div>\n        </div>\n\n        <div style=\"display:flex; gap:0.5rem;\">\n            <button class=\"btn btn-primary\" style=\"flex:1\" onclick=\"window.triggerSalaryPrint(...(window._pendingSalaryPrintArgs || []))\">\n                <i data-lucide=\"printer\" style=\"width:16px; height:16px; margin-right:6px;\"></i> Print Voucher\n            </button>\n            <button class=\"btn btn-ghost\" style=\"flex:1; border:1px solid #e2e8f0;\" onclick=\"closeModal()\">Cancel</button>\n        </div>\n    ");
   lucide.createIcons();
 };
 window.triggerSalaryPrint = function (v592, v593, v594, v595, v596, v597, v598, v599, v600, v601, v602, v603, v604, v605) {
@@ -3977,14 +3993,17 @@ window.cancelVoucher = async function(voucherId) {
         return;
     }
     try {
-        toast("Cancelling voucher...", 2000);
-        const { error } = await v1.from("vouchers").update({
-            is_cancelled: true,
-            cancelled_reason: reason.trim()
-        }).eq("id", voucherId);
-        if (error) throw error;
-        toast("Voucher cancelled.");
-        allVouchers = await safeQuery(v1.from("vouchers").select("id, fiscal_year_id, voucher_number, voucher_type, date_ad, date_bs, narration, is_cancelled, created_by, approved_by").order("created_at", { ascending: false }).limit(100));
+        toast("Reversing voucher...", 2000);
+        if (typeof AcctEngine !== "undefined" && AcctEngine.ledgerReady() && typeof AcctEngine.reverseVoucher === "function") {
+            await AcctEngine.reverseVoucher(voucherId, reason.trim());
+        } else {
+            throw new Error("Reversal RPC unavailable — direct cancellation blocked to keep double-entry ledger balanced.");
+        }
+        toast("Voucher reversed safely.");
+        allVouchers = await safeFetchAll(
+            (s, e) => v1.from("vouchers").select("id, fiscal_year_id, voucher_number, voucher_type, date_ad, date_bs, narration, is_cancelled, created_by, approved_by").order("created_at", { ascending: false }).range(s, e),
+            "vouchers"
+        );
         renderVouchersList();
     } catch (err) {
         toast("Error: " + err.message);
@@ -4038,7 +4057,7 @@ window.showAddInvoiceModal = function() {
     });
     
     let feeOptions = '';
-    allAccounts.filter(acc => acc.account_type === 'INCOME' && !acc.is_group).forEach(acc => {
+    allAccounts.filter(acc => (acc.account_type === 'INCOME' || acc.account_type === 'REVENUE') && !acc.is_group).forEach(acc => {
         feeOptions += '<option value="' + acc.id + '">' + acc.name_en + '</option>';
     });
     
@@ -4324,7 +4343,7 @@ window.showBulkInvoiceModal = function() {
     });
 
     let feeOptions = '';
-    allAccounts.filter(acc => acc.account_type === 'INCOME' && !acc.is_group).forEach(acc => {
+    allAccounts.filter(acc => (acc.account_type === 'INCOME' || acc.account_type === 'REVENUE') && !acc.is_group).forEach(acc => {
         feeOptions += '<option value="' + acc.id + '">' + acc.code + ' - ' + acc.name_en + '</option>';
     });
 
@@ -5057,7 +5076,7 @@ window.openIrdComplianceModal = async function () {
             if (!it.vouchers || it.vouchers.is_cancelled || !it.accounts) return;
             if (activeFy && activeFy.start_date_ad && it.vouchers.date_ad < activeFy.start_date_ad) return;
             if (activeFy && activeFy.end_date_ad && it.vouchers.date_ad > activeFy.end_date_ad) return;
-            if (it.accounts.account_type === "INCOME") acctSurplus += Number(it.credit_amount || 0) - Number(it.debit_amount || 0);
+            if (it.accounts.account_type === "INCOME" || it.accounts.account_type === "REVENUE") acctSurplus += Number(it.credit_amount || 0) - Number(it.debit_amount || 0);
             if (it.accounts.account_type === "EXPENSE") acctSurplus -= Number(it.debit_amount || 0) - Number(it.credit_amount || 0);
         });
     } catch (_) {}
@@ -5798,9 +5817,21 @@ window.exportAccountingReportExcel = function() {
 window.printReport = function() {
     const repEl = document.getElementById("report-content");
     const printArea = document.getElementById("print-area");
-    if (repEl && printArea) {
-        printArea.innerHTML = repEl.innerHTML;
+    if (!repEl || !printArea) return;
+    const receiptTpl = document.getElementById("receipt-print-template");
+    const stmtTpl = document.getElementById("statement-print-template");
+    const salTpl = document.getElementById("salary-print-template");
+    if (receiptTpl) receiptTpl.style.display = "none";
+    if (stmtTpl) stmtTpl.style.display = "none";
+    if (salTpl) salTpl.style.display = "none";
+    let repTpl = document.getElementById("report-print-template");
+    if (!repTpl) {
+        repTpl = document.createElement("div");
+        repTpl.id = "report-print-template";
+        printArea.appendChild(repTpl);
     }
+    repTpl.innerHTML = repEl.innerHTML;
+    repTpl.style.display = "block";
     window.print();
 };
 window.closeReport = function() {
@@ -6002,57 +6033,33 @@ window.clearSQLQuery = function() {
 };
 
 window.showSQLHelpModal = function() {
-    const rpcSQL = `CREATE OR REPLACE FUNCTION public.execute_sql(query text)
-RETURNS json
-LANGUAGE plpgsql
-SECURITY DEFINER
-AS $$
-DECLARE
-    result json;
-BEGIN
-    EXECUTE 'SELECT json_agg(t) FROM (' || query || ') t' INTO result;
-    RETURN result;
-EXCEPTION WHEN OTHERS THEN
-    RETURN json_build_object('error', SQLERRM);
-END;
-$$;`;
-
     const content = `
         <div class="modal-handle"></div>
         <div style="text-align:center; margin-bottom:1rem;">
-            <h3 style="color:var(--primary); margin:0; font-size:1.1rem;">SQL Editor Help & Supabase Setup</h3>
-            <p style="font-size:0.75rem; color:var(--text-muted);">How to run queries & unlock full SQL powers</p>
+            <h3 style="color:var(--primary); margin:0; font-size:1.1rem;">SQL Editor Help (Read-Only Safe Mode)</h3>
+            <p style="font-size:0.75rem; color:var(--text-muted);">Restricted to Admin role via hardened <code>run_readonly_sql</code> RPC</p>
         </div>
         
         <div style="font-size:0.75rem; line-height:1.6; max-height:50vh; overflow-y:auto; padding-right:0.5rem; text-align:left;">
-            <h4 style="margin:0 0 0.25rem; font-weight:700; color:var(--text-main);">1. Hybrid Execution Mode</h4>
-            <p style="margin:0 0 0.75rem;">This SQL Editor operates in a hybrid mode. If the <code>execute_sql</code> function exists in Supabase, you can run any SQL query (including DDL, joins, etc.). Otherwise, it compiles basic <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, and <code>DELETE</code> queries client-side into Supabase API requests.</p>
+            <h4 style="margin:0 0 0.25rem; font-weight:700; color:var(--text-main);">1. Safe Read-Only Queries</h4>
+            <p style="margin:0 0 0.75rem;">For security, the in-app SQL Editor runs strictly read-only <code>SELECT</code> queries through the audited <code>public.run_readonly_sql(query)</code> RPC (capped at 1,000 rows). Unrestricted <code>execute_sql</code> helpers are intentionally disabled to protect live financial data.</p>
             
-            <h4 style="margin:0 0 0.25rem; font-weight:700; color:var(--text-main);">2. Enable Full SQL Powers (Recommended)</h4>
-            <p style="margin:0 0 0.5rem;">To run complex queries, joins, or database modifications, copy the function definition below, paste it into your <strong>Supabase SQL Editor</strong>, and click **Run**:</p>
-            <textarea readonly style="width:100%; height:110px; font-family:monospace; font-size:0.7rem; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:6px; padding:0.4rem; resize:vertical; box-sizing:border-box; margin-bottom:0.75rem;" onclick="this.select()">${rpcSQL}</textarea>
+            <h4 style="margin:0 0 0.25rem; font-weight:700; color:var(--text-main);">2. Schema Changes & Admin Fixes</h4>
+            <p style="margin:0 0 0.75rem;">Run DDL or bulk maintenance scripts directly inside the <strong>Supabase Dashboard → SQL Editor</strong> after taking a backup.</p>
             
-            <h4 style="margin:0 0 0.25rem; font-weight:700; color:var(--text-main);">3. Supported Local SQL Syntax</h4>
+            <h4 style="margin:0 0 0.25rem; font-weight:700; color:var(--text-main);">3. Example Read-Only Queries</h4>
             <ul style="margin:0 0 0.75rem; padding-left:1.25rem; line-height:1.7;">
-                <li><code>SELECT * FROM accounts LIMIT 5;</code></li>
-                <li><code>SELECT code, name_en FROM accounts WHERE account_type = 'ASSET';</code></li>
-                <li><code>INSERT INTO accounts (code, name_en, account_type) VALUES ('1234', 'Cash Account', 'ASSET');</code></li>
-                <li><code>UPDATE accounts SET name_np = 'नगद खाता' WHERE code = '1234';</code></li>
-                <li><code>DELETE FROM accounts WHERE code = '1234';</code></li>
+                <li><code>SELECT * FROM accounts LIMIT 20;</code></li>
+                <li><code>SELECT code, name_en FROM accounts WHERE account_type IN ('INCOME', 'REVENUE');</code></li>
+                <li><code>SELECT voucher_number, voucher_type, date_bs FROM vouchers ORDER BY created_at DESC LIMIT 25;</code></li>
             </ul>
         </div>
         
         <div style="display:flex; gap:0.5rem; margin-top:1.25rem;">
-            <button class="btn btn-primary btn-sm" style="flex:1;" onclick="window.copyRPCSQL()">📋 Copy RPC SQL</button>
-            <button class="btn btn-ghost btn-sm" style="flex:1; border:1px solid var(--border);" onclick="closeModal()">Close</button>
+            <button class="btn btn-primary btn-sm" style="flex:1;" onclick="closeModal()">Close</button>
         </div>
     `;
     openModal(content);
-    
-    window.copyRPCSQL = function() {
-        navigator.clipboard.writeText(rpcSQL);
-        toast("📋 RPC SQL copied to clipboard!");
-    };
 };
 
 window.runSQLQuery = async function() {
@@ -6551,16 +6558,16 @@ window.printIndividualPayslip = function(staffId) {
         <div class="payslip-container">
             <div class="payslip-header">
                 <h2>Government Standard Payslip</h2>
-                <p>For the Month of: ${salaryState.month} ${salaryState.year}</p>
+                <p>For the Month of: ${escapeHtml(salaryState.month)} ${escapeHtml(String(salaryState.year))}</p>
             </div>
             <table style="width:100%; margin-bottom: 20px;">
                 <tr>
-                    <td><strong>Name:</strong> ${row.name}</td>
-                    <td><strong>Post:</strong> ${row.post || '-'}</td>
+                    <td><strong>Name:</strong> ${escapeHtml(row.name || '-')}</td>
+                    <td><strong>Post:</strong> ${escapeHtml(row.post || '-')}</td>
                 </tr>
                 <tr>
-                    <td><strong>PAN No:</strong> -</td>
-                    <td><strong>Bank A/C:</strong> -</td>
+                    <td><strong>PAN No:</strong> ${escapeHtml(row.pan || '-')}</td>
+                    <td><strong>Bank A/C:</strong> ${escapeHtml(row.bankAccount || row.bank_account || '-')}</td>
                 </tr>
             </table>
             
@@ -7235,7 +7242,7 @@ window.runBulkMonthlyBilling = async function (e) {
 
       try {
         if (ledgerOn && typeof AcctEngine.createBill === "function") {
-          await AcctEngine.createBill(stu.id, desc, netAmount);
+          await AcctEngine.createBill(stu.id, desc, netAmount, dueDate);
         } else {
           const { error: insErr } = await v1.from("fees").insert({
             student_id: stu.id,
@@ -7282,7 +7289,7 @@ window.runBulkMonthlyBilling = async function (e) {
 
 window.openFeeDueAlertsModal = function () {
   const dueStudents = (allStudents || []).map(stu => {
-    const stuFees = (allFees || []).filter(f => f.student_id === stu.id && f.status !== "voided" && f.status !== "reversal");
+    const stuFees = (allFees || []).filter(f => f.student_id === stu.id && f.status !== "voided" && f.status !== "reversal" && f.status !== "carried_forward");
     const due = stuFees.reduce((sum, f) => sum + Math.max(0, (Number(f.total_fee) || 0) - (Number(f.paid_amount) || 0)), 0);
     return { ...stu, due };
   }).filter(s => s.due > 0).sort((a, b) => b.due - a.due);
@@ -7493,7 +7500,7 @@ window.openFinancialStatementsModal = async function (activeView = "trial", fyId
       const nowMs = Date.now();
       const agingList = [];
       (allStudents || []).forEach(stu => {
-        const stuFees = (allFees || []).filter(f => f.student_id === stu.id && f.status !== "voided" && f.status !== "reversal");
+        const stuFees = (allFees || []).filter(f => f.student_id === stu.id && f.status !== "voided" && f.status !== "reversal" && f.status !== "carried_forward");
         let b0 = 0, b31 = 0, b61 = 0, b90 = 0;
         stuFees.forEach(f => {
           const due = Math.max(0, Number(f.total_fee || 0) - Number(f.paid_amount || 0));
@@ -7538,7 +7545,7 @@ window.openFinancialStatementsModal = async function (activeView = "trial", fyId
         } else if (t === "EQUITY") {
           if (!eMap[k]) eMap[k] = { code: it.accounts.code, name: it.accounts.name_en, amt: 0 };
           eMap[k].amt += cr - dr;
-        } else if (t === "INCOME") cumInc += cr - dr;
+        } else if (t === "INCOME" || t === "REVENUE") cumInc += cr - dr;
         else if (t === "EXPENSE") cumExp += dr - cr;
       });
       const retained = cumInc - cumExp;
@@ -7585,7 +7592,7 @@ window.openFinancialStatementsModal = async function (activeView = "trial", fyId
       if (selectedFy.end_date_ad && d > selectedFy.end_date_ad) return false;
       return true;
     };
-    const activeFees = (allFees || []).filter(f => f.status !== "voided" && f.status !== "reversal" && inSelectedFy(f.due_date || f.created_at));
+    const activeFees = (allFees || []).filter(f => f.status !== "voided" && f.status !== "reversal" && f.status !== "carried_forward" && inSelectedFy(f.due_date || f.created_at));
     const activeTx = (allTransactions || []).filter(t => t.status !== "voided" && t.status !== "reversal" && inSelectedFy(t.date_ad || t.created_at));
     const activeExp = (allExpenditures || []).filter(e => e.status !== "voided" && e.status !== "reversal" && inSelectedFy(e.date || e.expense_date || e.created_at));
 
@@ -7656,7 +7663,7 @@ window.openFinancialStatementsModal = async function (activeView = "trial", fyId
       const nowMs = Date.now();
       const agingList = [];
       (allStudents || []).forEach(stu => {
-        const stuFees = (allFees || []).filter(f => f.student_id === stu.id && f.status !== "voided" && f.status !== "reversal");
+        const stuFees = (allFees || []).filter(f => f.student_id === stu.id && f.status !== "voided" && f.status !== "reversal" && f.status !== "carried_forward");
         let b0 = 0, b31 = 0, b61 = 0, b90 = 0;
         stuFees.forEach(f => {
           const due = Math.max(0, Number(f.total_fee || 0) - Number(f.paid_amount || 0));
@@ -7814,7 +7821,7 @@ window.exportAuditorPackXLSX = async function () {
 
 window.openFiscalYearClosingModal = function () {
   const unpaidStudents = (allStudents || []).map(stu => {
-    const stuFees = (allFees || []).filter(f => f.student_id === stu.id && f.status !== "voided" && f.status !== "reversal");
+    const stuFees = (allFees || []).filter(f => f.student_id === stu.id && f.status !== "voided" && f.status !== "reversal" && f.status !== "carried_forward");
     const due = stuFees.reduce((sum, f) => sum + Math.max(0, (Number(f.total_fee) || 0) - (Number(f.paid_amount) || 0)), 0);
     return { ...stu, due };
   }).filter(s => s.due > 0);
@@ -7899,6 +7906,7 @@ window.runFiscalYearCarryForward = async function () {
   let closedMsg = "";
   if (targetFyId) {
     const targetFy = (allFiscalYears || []).find(f => String(f.id) === String(targetFyId));
+    let closeJvFailed = false;
     if (targetFy && postClosingJv && window.AcctEngine && typeof window.AcctEngine.postVoucher === "function" && window.AcctEngine.ledgerReady()) {
       try {
         const vItemsRaw = await safeFetchAll(
@@ -7931,14 +7939,18 @@ window.runFiscalYearCarryForward = async function () {
           });
         }
       } catch (e) {
-        console.warn("Closing JV skipped:", e);
+        closeJvFailed = true;
+        console.error("Closing JV failed — aborting FY lock:", e);
+        toast("Closing JV failed — FY NOT locked: " + (e.message || e), 6000);
       }
     }
-    try {
-      await v1.from("fiscal_years").update({ is_closed: true }).eq("id", targetFyId);
-      closedMsg = ` Closed FY ${targetFy ? targetFy.year_bs : targetFyId}.`;
-    } catch (e) {
-      toast("Carry forward done, but FY lock failed: " + (e.message || e));
+    if (!closeJvFailed) {
+      try {
+        await v1.from("fiscal_years").update({ is_closed: true }).eq("id", targetFyId);
+        closedMsg = ` Closed FY ${targetFy ? targetFy.year_bs : targetFyId}.`;
+      } catch (e) {
+        toast("Carry forward done, but FY lock failed: " + (e.message || e));
+      }
     }
   }
 
@@ -8073,13 +8085,17 @@ window.syncOfflineFeeQueue = async function () {
   for (const item of queue) {
     try {
       if (typeof AcctEngine !== "undefined" && AcctEngine.ledgerReady() && item.feeId && typeof AcctEngine.collectPayment === "function") {
-        await AcctEngine.collectPayment({
+        const res = await AcctEngine.collectPayment({
           feeId: item.feeId,
           amount: item.amount,
           method: item.paymentMethod || "Cash",
           paymentRef: item.paymentRef || null,
           dateBs: item.dateBs || getLocalToday()
         });
+        if (res && res.offline) {
+          remaining.push(item);
+          continue;
+        }
       } else {
         const { error } = await v1.from("transactions").insert({
           student_id: item.studentId,

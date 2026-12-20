@@ -454,15 +454,19 @@ body.modal-open {
     }
 }
 
-/* Responsive bottom navigation overrides for Accountant Mobile */
+/* Responsive bottom navigation overrides for Accountant Mobile (respect cashier RBAC hiding) */
 #nav-item-parents,
 #nav-item-reports {
     display: none !important;
 }
 
-#nav-item-salary,
-#nav-item-more {
+body:not(.role-cashier) #nav-item-salary,
+body:not(.role-cashier) #nav-item-more {
     display: flex !important;
+}
+body.role-cashier #nav-item-salary,
+body.role-cashier #nav-item-more {
+    display: none !important;
 }
 
 .hide-mobile {

@@ -233,7 +233,7 @@ async function authorizePushRequest(req: Request, supabaseUrl: string, serviceRo
     .maybeSingle();
 
   const role = String(prof?.role || "").toLowerCase();
-  return ["admin", "teacher", "accountant"].includes(role);
+  return role === "admin";
 }
 
 Deno.serve(async (req) => {
@@ -266,15 +266,22 @@ Deno.serve(async (req) => {
 
     const supabase = createClient(supabaseUrl, serviceRoleKey);
 
-    const { data: tokens, error } = await supabase
-      .from("device_tokens")
-      .select("id, user_id, role, token, student_ids, student_classes, teacher_classes");
+    // Paginate device_tokens beyond PostgREST's 1000-row cap
+    const tokens: Array<Record<string, unknown>> = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data: page, error } = await supabase
+        .from("device_tokens")
+        .select("id, user_id, role, token, student_ids, student_classes, teacher_classes")
+        .range(offset, offset + 999);
+      if (error) throw error;
+      if (!page || page.length === 0) break;
+      tokens.push(...page);
+      if (page.length < 1000) break;
+    }
 
-    if (error) throw error;
-
-    const matched = (tokens || []).filter((t) => isTokenTargeted(t, table, record));
+    const matched = tokens.filter((t) => isTokenTargeted(t, table, record));
     if (matched.length === 0) {
-      return new Response(JSON.stringify({ ok: true, sent: 0 }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, sent: 0, failed: 0 }), { status: 200 });
     }
 
     const accessToken = await getFirebaseAccessToken(serviceAccount);
@@ -282,6 +289,7 @@ Deno.serve(async (req) => {
     const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
 
     let sent = 0;
+    let failed = 0;
     const staleIds: string[] = [];
 
     for (const row of matched) {
@@ -316,7 +324,9 @@ Deno.serve(async (req) => {
       if (fcmRes.ok) {
         sent++;
       } else {
+        failed++;
         const errText = await fcmRes.text();
+        console.warn("[send-fcm-push] FCM send failed:", fcmRes.status, errText.slice(0, 200));
         if (errText.includes("UNREGISTERED") || errText.includes("NOT_FOUND")) {
           staleIds.push(row.id);
         }
@@ -327,7 +337,7 @@ Deno.serve(async (req) => {
       await supabase.from("device_tokens").delete().in("id", staleIds);
     }
 
-    return new Response(JSON.stringify({ ok: true, sent, pruned: staleIds.length }), { status: 200 });
+    return new Response(JSON.stringify({ ok: true, sent, failed, pruned: staleIds.length }), { status: 200 });
   } catch (err) {
     return new Response(JSON.stringify({ ok: false, error: String(err) }), { status: 500 });
   }

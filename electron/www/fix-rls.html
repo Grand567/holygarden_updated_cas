@@ -30,7 +30,12 @@
     <p>Adds this SQL policy to your Supabase <code>profiles</code> table:</p>
     <pre id="safe-sql-snippet">CREATE OR REPLACE FUNCTION public.get_auth_role()
 RETURNS TEXT AS $$
-  SELECT role FROM public.profiles WHERE id = auth.uid();
+  SELECT lower(coalesce(role, '')) FROM public.profiles WHERE id = auth.uid();
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND lower(coalesce(role, '')) = 'admin');
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
 DROP POLICY IF EXISTS "Admin can read all profiles" ON public.profiles;
@@ -67,7 +72,7 @@ USING (
         const { data: profile } = await supabase.from('profiles')
           .select('role').eq('id', sessionData.session.user.id).single();
 
-        if (!profile || profile.role !== 'admin') {
+        if (!profile || String(profile.role || '').toLowerCase() !== 'admin') {
           throw new Error('Only Admin users can apply this fix. Current role: ' + (profile?.role || 'unknown'));
         }
 

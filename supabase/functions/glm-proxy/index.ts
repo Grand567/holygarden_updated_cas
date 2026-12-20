@@ -71,44 +71,65 @@ Deno.serve(async (req) => {
       });
     }
 
-    const body = await req.json();
+    const rawBody = await req.text();
+    if (rawBody.length > 6 * 1024 * 1024) {
+      return new Response(JSON.stringify({ error: "Payload too large (max 6 MB)." }), {
+        status: 413,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const body = rawBody ? JSON.parse(rawBody) : {};
     const defaultEndpoint = (Deno.env.get("GLM_ENDPOINT") || "https://api.z.ai/api/paas/v4/chat/completions").trim();
     const explicitEndpoint = ALLOWED_ENDPOINTS.has(body?.endpoint) ? body.endpoint : null;
     const primaryEndpoint = explicitEndpoint || (ALLOWED_ENDPOINTS.has(defaultEndpoint) ? defaultEndpoint : "https://api.z.ai/api/paas/v4/chat/completions");
 
+    const modelName = String(body?.model || "glm-4-flash");
+    const isVisionModel = /4v|vision|vl/i.test(modelName);
     const upstreamPayload: Record<string, unknown> = {
-      model: String(body?.model || "glm-4-flash"),
+      model: modelName,
       messages: Array.isArray(body?.messages) ? body.messages : [],
     };
     if (typeof body?.temperature === "number") upstreamPayload.temperature = body.temperature;
-    if (typeof body?.max_tokens === "number") upstreamPayload.max_tokens = body.max_tokens;
-    if (body?.response_format) upstreamPayload.response_format = body.response_format;
+    if (typeof body?.max_tokens === "number") upstreamPayload.max_tokens = Math.min(Math.max(1, body.max_tokens), 8192);
+    if (body?.response_format && !isVisionModel) upstreamPayload.response_format = body.response_format;
 
-    let upstreamRes = await fetch(primaryEndpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${glmApiKey}`,
-      },
-      body: JSON.stringify(upstreamPayload),
-    });
+    const doUpstream = async (url: string) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 45000);
+      try {
+        return await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${glmApiKey}`,
+          },
+          body: JSON.stringify(upstreamPayload),
+          signal: ctrl.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
 
-    // If no explicit endpoint was passed and z.ai rejects auth, retry bigmodel.cn transparently
-    if (!explicitEndpoint && upstreamRes.status === 401 && primaryEndpoint.includes("api.z.ai")) {
-      upstreamRes = await fetch("https://open.bigmodel.cn/api/paas/v4/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${glmApiKey}`,
-        },
-        body: JSON.stringify(upstreamPayload),
-      });
+    let upstreamRes = await doUpstream(primaryEndpoint);
+
+    // If no explicit endpoint was passed and z.ai rejects auth/model, retry bigmodel.cn transparently
+    if (
+      !explicitEndpoint &&
+      [400, 401, 403, 404].includes(upstreamRes.status) &&
+      primaryEndpoint.includes("api.z.ai")
+    ) {
+      const retryRes = await doUpstream("https://open.bigmodel.cn/api/paas/v4/chat/completions");
+      if (retryRes.ok || retryRes.status !== 401) {
+        upstreamRes = retryRes;
+      }
     }
 
+    const contentType = upstreamRes.headers.get("Content-Type") || "application/json";
     const text = await upstreamRes.text();
     return new Response(text, {
       status: upstreamRes.status,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: { ...corsHeaders, "Content-Type": contentType },
     });
   } catch (err) {
     return new Response(JSON.stringify({ error: String((err as Error)?.message || err) }), {

@@ -2313,18 +2313,20 @@ window.setHwStatus = function (v314, v315, v316, v317) {
   (async () => {
     try {
       if (!v319) {
-        await v1.from("hw_status").delete().match({
+        const { error: delErr } = await v1.from("hw_status").delete().match({
           hw_id: v314,
           student_id: v315
         });
+        if (delErr) throw delErr;
       } else {
-        await v1.from("hw_status").upsert({
+        const { error: upErr } = await v1.from("hw_status").upsert({
           hw_id: v314,
           student_id: v315,
           status: v319
         }, {
           onConflict: "hw_id, student_id"
         });
+        if (upErr) throw upErr;
       }
       const v334 = (state.students || []).find(v336 => String(v336.id) === String(v315));
       const v335 = v334 ? v334.name : "Student (" + v315 + ")";
@@ -2978,8 +2980,10 @@ window.saveEvaluation = async function (v474, v475, v476, v477, v478) {
   }
   const v483 = state.selectedPracticalTerm || "First Term";
   const v484 = Math.round(v481);
-  let numericSubId = parseInt(v476);
-  if (isNaN(numericSubId)) {
+  // TCH-PRI-03 / TCH-SEC-01: Preserve UUID subject_id / student_id without parseInt truncation
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  let finalSubId = v476;
+  if (!uuidRe.test(String(v476 || ""))) {
     const sObj = (state.subjectsDb || window.subjectsDb || []).find(s => {
       if (!s) return false;
       if (s.name === v476 || String(s.id) === String(v476)) return true;
@@ -2987,31 +2991,34 @@ window.saveEvaluation = async function (v474, v475, v476, v477, v478) {
       const vNorm = window.normalizeSubjectName ? window.normalizeSubjectName(v476) : v476;
       return sNorm.toLowerCase().trim() === vNorm.toLowerCase().trim();
     });
-    if (sObj && sObj.id) numericSubId = parseInt(sObj.id);
+    if (sObj && sObj.id) finalSubId = sObj.id;
   }
-  const finalSubId = !isNaN(numericSubId) ? numericSubId : v476;
-  const numericStudentId = parseInt(v474) || v474;
+  const safeStudentId = String(v474 || "").trim();
 
   const v485 = {
     id: generateId(),
-    student_id: numericStudentId,
+    student_id: safeStudentId,
     subject_id: finalSubId,
     term_id: v483,
     evaluated_by: window.currentUser?.id || null,
     criteria_breakdown: v482,
-    breakdown: v482,
     total_practical_score: v484,
     updated_at: new Date().toISOString()
   };
   try {
     const {
       data: v513
-    } = await v1.from("student_practical_marks").select("id").eq("student_id", numericStudentId).eq("subject_id", finalSubId).eq("term_id", v483).maybeSingle();
+    } = await v1.from("student_practical_marks").select("id").eq("student_id", safeStudentId).eq("subject_id", finalSubId).eq("term_id", v483).maybeSingle();
     let v514 = null;
     if (v513) {
       const {
         error: v515
-      } = await v1.from("student_practical_marks").update(v485).eq("id", v513.id);
+      } = await v1.from("student_practical_marks").update({
+        criteria_breakdown: v482,
+        total_practical_score: v484,
+        evaluated_by: window.currentUser?.id || null,
+        updated_at: v485.updated_at
+      }).eq("id", v513.id);
       v514 = v515;
     } else {
       const {
@@ -3020,7 +3027,8 @@ window.saveEvaluation = async function (v474, v475, v476, v477, v478) {
       v514 = v516;
     }
     if (v514) {
-      console.warn("student_practical_marks insert/update error:", v514);
+      console.error("student_practical_marks insert/update error:", v514);
+      throw v514;
     }
     
     // ALSO SYNC TO MARKS TABLE FOR ADMIN EXAM PORTAL
@@ -3869,7 +3877,8 @@ function renderStudentDetail(v686) {
       const v722 = (v721 !== undefined && v721 !== null) ? v721 : "";
       const isMid = state.selectedTerm && state.selectedTerm.toLowerCase().includes("mid");
       const fmObj = window.getSubjectFullMarks ? (isMid ? window.getMidTermSubjectFullMarks(v719, v687.class) : window.getSubjectFullMarks(v719, v687.class)) : { thFull: isMid ? 50 : 100, prFull: 0 };
-      const fullMarks = (typeof fmObj === 'object' ? ((fmObj.thFull || 0) + (fmObj.prFull || 0)) : parseFloat(fmObj)) || (isMid ? 50 : 100);
+      // TCH-SEC-08: Theory marks input must be graded out of theory full marks (thFull), not TH+PR
+      const fullMarks = (typeof fmObj === 'object' ? (fmObj.thFull || fmObj.prFull || 0) : parseFloat(fmObj)) || (isMid ? 50 : 100);
       const v724 = v722 === "" ? null : (parseFloat(v722) / fullMarks) * 100;
       const gradeObj = v724 === null ? null : (window.getGradeFromPercentage ? window.getGradeFromPercentage(v724) : null);
       const v725 = v724 === null ? "—" : (gradeObj ? gradeObj.grade : (v724 >= 90 ? "A+" : v724 >= 80 ? "A" : v724 >= 70 ? "B+" : v724 >= 60 ? "B" : v724 >= 50 ? "C+" : v724 >= 40 ? "C" : v724 >= 35 ? "D" : "NG"));
@@ -5995,21 +6004,35 @@ window.saveCASPortfolioMetadata = async function (studentId, theme) {
     const classLevel = isEarly ? selectedCls : (selectedCls.match(/grade\s*[1-3]$/i) || selectedCls.match(/^class\s*[1-3]$/i) ? "1-3" : "4-5");
     
     const rawOutcomeId = "portfolio-metadata-" + (theme || "general");
-    const metaId = window.generateCASUUID ? window.generateCASUUID(rawOutcomeId) : "00000000-0000-4000-8000-000000000001";
-    
+    let metaId = window.generateCASUUID ? window.generateCASUUID(rawOutcomeId) : "00000000-0000-4000-8000-000000000001";
+    const themeCode = "PORT-META-" + String(theme || "general").replace(/[^a-zA-Z0-9]+/g, "_").toUpperCase().slice(0, 32);
     if (window.ensureCASOutcome) {
-      await window.ensureCASOutcome(v1, metaId, {
+      const resolvedId = await window.ensureCASOutcome(v1, metaId, {
         subject: selectedSub,
         class_level: classLevel,
         theme: theme || "General",
-        indicator_code: "PORT-META",
+        indicator_code: themeCode,
         description: "Student Portfolio and Parental Communication Log"
       });
+      if (resolvedId) metaId = resolvedId;
     }
 
     const evalUserId = (window.currentUserProfile?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(window.currentUserProfile.id))
       ? window.currentUserProfile.id
       : null;
+
+    let phase2Iso = null;
+    if (dateVal) {
+      try {
+        const cleanDate = String(dateVal).trim();
+        const yr = parseInt(cleanDate.split("-")[0], 10);
+        const adStr = (yr >= 2060 && window.NepaliFunctions?.BS2AD)
+          ? window.NepaliFunctions.BS2AD(cleanDate, "YYYY-MM-DD", "YYYY-MM-DD")
+          : cleanDate;
+        const dt = new Date(adStr);
+        if (!isNaN(dt.getTime())) phase2Iso = dt.toISOString();
+      } catch (_dateErr) {}
+    }
 
     const meta = {
       student_id: studentId,
@@ -6017,7 +6040,7 @@ window.saveCASPortfolioMetadata = async function (studentId, theme) {
       term_id: termId,
       phase1_method: works,
       phase1_rating: informed,
-      phase2_date: dateVal ? new Date(dateVal).toISOString() : null,
+      phase2_date: phase2Iso,
       evaluated_by: evalUserId,
       updated_at: new Date().toISOString()
     };
@@ -6077,19 +6100,22 @@ window.saveTeacherCASRating = async function (v1126, v1127, v1128, v1129, v1130)
       evaluated_by: evalUserId,
       updated_at: new Date().toISOString()
     };
+    const {
+      data: v1133
+    } = await v1.from("cas_student_portfolio_log").select("*").eq("student_id", v1126).eq("outcome_id", safeOutcomeId).eq("term_id", v1131).maybeSingle();
     if (v1128 === 1) {
       v1132.phase1_rating = parsedRating;
       v1132.phase1_method = v1130;
-      v1132.remedial_status = (parsedRating && parsedRating <= 2) ? "Requires Support" : "Completed";
+      const hasPhase2 = v1133 && v1133.phase2_rating !== null && v1133.phase2_rating !== undefined;
+      if (!hasPhase2) {
+        v1132.remedial_status = (parsedRating !== null && parsedRating <= 2) ? "Requires Support" : (parsedRating === null ? "Pending" : "Completed");
+      }
     } else {
       v1132.phase2_rating = parsedRating;
       v1132.phase2_method = v1130;
       v1132.remedial_status = "Completed";
       v1132.phase2_date = new Date().toISOString();
     }
-    const {
-      data: v1133
-    } = await v1.from("cas_student_portfolio_log").select("*").eq("student_id", v1126).eq("outcome_id", safeOutcomeId).eq("term_id", v1131).maybeSingle();
     const {
       error: v1134
     } = await v1.from("cas_student_portfolio_log").upsert({
@@ -6115,31 +6141,35 @@ window.switchTeacherCasMode = function(mode) {
     const cdcFilters = document.getElementById('cas-cdc-filters');
     
     if (mode === 'cdc') {
-        cdcTab.classList.add('active');
-        cdcTab.style.borderBottom = '2px solid var(--primary)';
-        cdcTab.style.color = 'var(--primary)';
-        cdcTab.style.fontWeight = '700';
-        
-        weeklyTab.classList.remove('active');
-        weeklyTab.style.borderBottom = 'none';
-        weeklyTab.style.color = 'var(--text-muted)';
-        weeklyTab.style.fontWeight = '500';
-        
-        cdcFilters.style.display = 'flex';
+        if (cdcTab) {
+            cdcTab.classList.add('active');
+            cdcTab.style.borderBottom = '2px solid var(--primary)';
+            cdcTab.style.color = 'var(--primary)';
+            cdcTab.style.fontWeight = '700';
+        }
+        if (weeklyTab) {
+            weeklyTab.classList.remove('active');
+            weeklyTab.style.borderBottom = 'none';
+            weeklyTab.style.color = 'var(--text-muted)';
+            weeklyTab.style.fontWeight = '500';
+        }
+        if (cdcFilters) cdcFilters.style.display = 'flex';
     } else {
-        weeklyTab.classList.add('active');
-        weeklyTab.style.borderBottom = '2px solid var(--primary)';
-        weeklyTab.style.color = 'var(--primary)';
-        weeklyTab.style.fontWeight = '700';
-        
-        cdcTab.classList.remove('active');
-        cdcTab.style.borderBottom = 'none';
-        cdcTab.style.color = 'var(--text-muted)';
-        cdcTab.style.fontWeight = '500';
-        
-        cdcFilters.style.display = 'none';
+        if (weeklyTab) {
+            weeklyTab.classList.add('active');
+            weeklyTab.style.borderBottom = '2px solid var(--primary)';
+            weeklyTab.style.color = 'var(--primary)';
+            weeklyTab.style.fontWeight = '700';
+        }
+        if (cdcTab) {
+            cdcTab.classList.remove('active');
+            cdcTab.style.borderBottom = 'none';
+            cdcTab.style.color = 'var(--text-muted)';
+            cdcTab.style.fontWeight = '500';
+        }
+        if (cdcFilters) cdcFilters.style.display = 'none';
     }
-    window.loadTeacherCASData();
+    if (typeof window.loadTeacherCASData === 'function') window.loadTeacherCASData();
 };
 
 window.fetchLessonPlans = async function() {
@@ -6533,27 +6563,45 @@ Universal Guidelines:
 };
 
 window.generateLessonPlanFromImage = async function(event) {
-    const file = event.target.files?.[0];
+    const file = event?.target?.files?.[0];
     if (!file) return;
 
     toast("📷 Processing image... Please wait.");
-    
-    // Compress image
+    const photoBtn = document.querySelector("button[onclick*='lp-camera']");
+    const origPhotoHtml = photoBtn ? photoBtn.innerHTML : "";
+    if (photoBtn) { photoBtn.disabled = true; photoBtn.textContent = "Processing..."; }
+
+    const resetBtn = () => {
+        if (photoBtn) { photoBtn.disabled = false; photoBtn.innerHTML = origPhotoHtml; }
+        if (event?.target) event.target.value = "";
+    };
+
     const img = new Image();
     const reader = new FileReader();
+
+    reader.onerror = function() {
+        console.error("Lesson plan image read error:", reader.error);
+        toast("Failed to read selected image.");
+        resetBtn();
+    };
+    img.onerror = function() {
+        toast("Invalid or unreadable image file.");
+        resetBtn();
+    };
 
     reader.onload = function(e) {
         img.src = e.target.result;
     };
 
     img.onload = async function() {
-        const MAX_WIDTH = 1024;
+        const MAX_DIM = 1024;
         let width = img.width;
         let height = img.height;
 
-        if (width > MAX_WIDTH) {
-            height = Math.round((height * MAX_WIDTH) / width);
-            width = MAX_WIDTH;
+        if (width > MAX_DIM || height > MAX_DIM) {
+            const ratio = Math.min(MAX_DIM / width, MAX_DIM / height);
+            width = Math.max(1, Math.round(width * ratio));
+            height = Math.max(1, Math.round(height * ratio));
         }
 
         const canvas = document.createElement('canvas');
@@ -6569,8 +6617,6 @@ window.generateLessonPlanFromImage = async function(event) {
         const topic = document.getElementById("lp-topic")?.value.trim() || "Determine from image";
 
         try {
-            const btnEl = event.target.parentElement;
-            const originalBtnHtml = btnEl ? btnEl.innerHTML : "";
             const promptText = `Analyze this textbook page or material. Generate a daily lesson plan for Class: ${cls}, Subject: ${sub}, Topic: ${topic}. 
 Respond strictly with a JSON object. Do not wrap in markdown tags like \`\`\`json. 
 The JSON must have the following keys:
@@ -6621,36 +6667,37 @@ Universal Guidelines:
                             { type: "image_url", image_url: { url: base64Data } }
                         ]
                     }
-                ],
-                response_format: { type: "json_object" }
+                ]
             });
             let content = data.choices?.[0]?.message?.content;
             if (!content) throw new Error("Invalid AI response format");
             content = content.replace(/```json/g, '').replace(/```/g, '').trim();
             const jsonResult = JSON.parse(content);
 
-            if (jsonResult.topic && document.getElementById("lp-topic").value.trim() === "") {
+            const topicEl = document.getElementById("lp-topic");
+            if (jsonResult.topic && topicEl && topicEl.value.trim() === "") {
                 let cleanTopic = String(jsonResult.topic).split('\n')[0].replace(/^(Topic|Unit|Chapter|Lesson)\s*[:\-]\s*/i, '').trim();
-                if (cleanTopic.length > 60) {
-                    cleanTopic = cleanTopic.substring(0, 60).trim();
-                }
-                document.getElementById("lp-topic").value = cleanTopic;
+                if (cleanTopic.length > 60) cleanTopic = cleanTopic.substring(0, 60).trim();
+                topicEl.value = cleanTopic;
             }
-            if (jsonResult.objectives) document.getElementById("lp-objectives").value = jsonResult.objectives;
-            if (jsonResult.activities) document.getElementById("lp-activities").value = jsonResult.activities;
-            if (jsonResult.materials) document.getElementById("lp-materials").value = jsonResult.materials;
-            if (jsonResult.assessment) document.getElementById("lp-assessment").value = jsonResult.assessment;
+            const objEl = document.getElementById("lp-objectives");
+            const actEl = document.getElementById("lp-activities");
+            const matEl = document.getElementById("lp-materials");
+            const assEl = document.getElementById("lp-assessment");
+            if (jsonResult.objectives && objEl) objEl.value = jsonResult.objectives;
+            if (jsonResult.activities && actEl) actEl.value = jsonResult.activities;
+            if (jsonResult.materials && matEl) matEl.value = jsonResult.materials;
+            if (jsonResult.assessment && assEl) assEl.value = jsonResult.assessment;
             
             toast("✨ Vision Lesson plan generated! Please review and click Save Plan below.");
         } catch (err) {
             console.error("AI Vision Error:", err);
-            toast("Failed to process image with AI. Check console.");
+            toast("Failed to process image with AI: " + (err?.message || "Unknown error"));
         } finally {
-            if (btnEl) btnEl.innerHTML = originalBtnHtml;
+            resetBtn();
         }
     };
     reader.readAsDataURL(file);
-    event.target.value = "";
 };
 
 
@@ -6711,10 +6758,10 @@ window.initTeacherMarksSync = function initTeacherMarksSync() {
         const allInputs = document.querySelectorAll('.marks-input');
         allInputs.forEach(inp => {
           const oc = inp.getAttribute('onchange') || '';
-          if (oc.includes(`'${sid}'`) && oc.includes(`'${sub}'`)) {
+          const m = oc.match(/updateMarks\(\s*'([^']*)'\s*,\s*'([^']*)'/);
+          if (m && m[1] === String(sid) && m[2] === String(sub)) {
             if (document.activeElement !== inp) {
               inp.value = theory_marks ?? '';
-              // Brief green flash to indicate live update from another portal
               inp.style.borderColor = '#22c55e';
               inp.style.boxShadow = '0 0 0 2px #dcfce7';
               setTimeout(() => { inp.style.borderColor = ''; inp.style.boxShadow = ''; }, 1800);

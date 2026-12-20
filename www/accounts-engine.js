@@ -162,8 +162,14 @@ export async function collectPayment({ feeId, amount, method, paymentRef = null,
   }
 }
 
-export const createBill = (studentId, description, amount) =>
-  rpc("create_fee_bill", { p_student_id: studentId, p_description: description, p_amount: amount, p_date_bs: getLocalToday() });
+export const createBill = (studentId, description, amount, dueDate = null) =>
+  rpc("create_fee_bill", {
+    p_student_id: studentId,
+    p_description: description,
+    p_amount: amount,
+    p_date_bs: getLocalToday(),
+    ...(dueDate ? { p_due_date: dueDate } : {})
+  });
 
 export const recordExpense = (o) => rpc("record_expense", {
   p_category: o.category, p_amount: o.amount, p_description: o.description, p_paid_to: o.paidTo,

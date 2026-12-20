@@ -137,7 +137,7 @@ window.openWorksheetModal = function(cls, subject, theme, studentName) {
     const defaultTheme = theme || (window.PORTFOLIO_STATE?.currentTheme || "");
     let defaultStudent = studentName || "";
     if (!defaultStudent && window.PORTFOLIO_STATE?.currentStudent) {
-        const sObj = (window.allStudents || []).find(s => s.id === window.PORTFOLIO_STATE.currentStudent);
+        const sObj = (window.state?.students || window.allStudents || []).find(s => String(s.id) === String(window.PORTFOLIO_STATE.currentStudent));
         if (sObj) defaultStudent = sObj.name || sObj.full_name || "";
     }
 
@@ -1019,7 +1019,7 @@ async function renderPortfolioArtifacts(studentId, wrap) {
                 Theme: <span style="font-weight:600;">${art.theme}</span>
             </div>
             <div style="font-size:0.85rem; color:var(--text-muted);">
-                ${art.remarks || 'No remarks.'}
+                ${(window.escapeHtml ? window.escapeHtml(art.remarks || 'No remarks.') : (art.remarks || 'No remarks.'))}
             </div>
             ${art.rating ? `<div style="margin-top:0.5rem; font-size:0.85rem; font-weight:bold; color:var(--primary);">Rating: ${art.rating}/4</div>` : ''}
         </div>
@@ -1029,7 +1029,7 @@ async function renderPortfolioArtifacts(studentId, wrap) {
         artHtml = `<div style="text-align:center; padding:2rem; color:var(--text-muted);"><i data-lucide="folder-open" style="width:32px;height:32px;opacity:0.5;margin-bottom:0.5rem;"></i><br>No artifacts found${theme ? ` for theme "${theme}"` : ''}.</div>`;
     }
 
-    const currentStudentObj = (window.allStudents || []).find(s => String(s.id) === String(studentId));
+    const currentStudentObj = (window.state?.students || window.allStudents || []).find(s => String(s.id) === String(studentId));
     const currentStudentName = currentStudentObj ? (currentStudentObj.name || currentStudentObj.full_name || '') : '';
 
     wrap.innerHTML = `
@@ -1350,8 +1350,9 @@ async function renderPortfolioSummary(studentId, wrap) {
             summaryBySubject[subj] = { totalObtained: 0, count: 0 };
         }
         
-        const rating = ev.phase2_rating || ev.phase1_rating;
-        if (rating) {
+        const rawRating = ev.phase2_rating !== null && ev.phase2_rating !== undefined && ev.phase2_rating !== '' ? ev.phase2_rating : ev.phase1_rating;
+        const rating = Number(rawRating);
+        if (!isNaN(rating) && rating > 0) {
             summaryBySubject[subj].totalObtained += rating;
             summaryBySubject[subj].count += 1;
             totalScore += rating;

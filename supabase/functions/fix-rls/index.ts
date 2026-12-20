@@ -10,12 +10,12 @@ const corsHeaders = {
 const SAFE_RLS_SQL = `
 CREATE OR REPLACE FUNCTION public.get_auth_role()
 RETURNS TEXT AS $$
-  SELECT role FROM public.profiles WHERE id = auth.uid();
+  SELECT lower(coalesce(role, '')) FROM public.profiles WHERE id = auth.uid();
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
 CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS BOOLEAN AS $$
-  SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin');
+  SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND lower(coalesce(role, '')) = 'admin');
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
 DROP POLICY IF EXISTS "Admin can read all profiles" ON public.profiles;
@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
       .eq("id", authData.user.id)
       .single();
 
-    if (profileError || !userProfile || userProfile.role !== "admin") {
+    if (profileError || !userProfile || String(userProfile.role || "").toLowerCase() !== "admin") {
       return new Response(JSON.stringify({ error: "Forbidden: Admin only" }), { status: 403, headers: corsHeaders });
     }
 

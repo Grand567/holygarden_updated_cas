@@ -917,13 +917,33 @@ export async function logout() {
   try {
     sessionStorage.clear();
   } catch (e) {}
-  console.log("Keys in localStorage before clean:", Object.keys(localStorage));
+  const preservedPrefixes = [
+    "acct_offline_queue",
+    "hg_offline_fee_queue",
+    "staff_basic_salary_",
+    "staff_mahangi_",
+    "staff_tax_settings_",
+    "hg_printed_receipts_",
+    "hg_ird_compliance_",
+    "hg_school_facilities_"
+  ];
+  try {
+    if (window._parentNotifSyncCtrl && typeof window._parentNotifSyncCtrl.stop === "function") {
+      window._parentNotifSyncCtrl.stop();
+      window._parentNotifSyncCtrl = null;
+    }
+    if (window._teacherNotifSyncCtrl && typeof window._teacherNotifSyncCtrl.stop === "function") {
+      window._teacherNotifSyncCtrl.stop();
+      window._teacherNotifSyncCtrl = null;
+    }
+  } catch (_) {}
   const v106 = Object.keys(localStorage).filter(v110 => {
-    return v110 && !v110.includes("version") && !v110.includes("build") && !v110.includes("manual_staff");
+    if (!v110) return false;
+    if (v110.includes("version") || v110.includes("build") || v110.includes("manual_staff")) return false;
+    if (preservedPrefixes.some(p => v110.startsWith(p))) return false;
+    return true;
   });
-  console.log("Keys to remove from localStorage:", v106);
   v106.forEach(v111 => localStorage.removeItem(v111));
-  console.log("Keys in localStorage after clean:", Object.keys(localStorage));
   await new Promise(r => setTimeout(r, 100));
   if (window.Capacitor && window.Capacitor.isNativePlatform()) {
     window.location.replace("./login.html");
@@ -1816,7 +1836,8 @@ export const CDC_PRESETS = {
     { name: "Social Studies", thFM: 75, prFM: 25, thCH: 3.0, prCH: 1.0 },
     { name: "Optional Mathematics", thFM: 75, prFM: 25, thCH: 3.0, prCH: 1.0 },
     { name: "Computer Science", thFM: 50, prFM: 50, thCH: 2.0, prCH: 2.0 },
-    { name: "Optional Accountancy", thFM: 75, prFM: 25, thCH: 3.0, prCH: 1.0 }
+    { name: "Optional Accountancy", thFM: 75, prFM: 25, thCH: 3.0, prCH: 1.0 },
+    { name: "Economics", thFM: 75, prFM: 25, thCH: 3.0, prCH: 1.0 }
   ]
 };
 
@@ -2000,8 +2021,8 @@ export function getSubjectFullMarks(subjectObj, className, markEntry) {
 
   // FORCE OVERRIDE for Pre-Primary & Grade 1 (no practicals allowed)
   if (className) {
-    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim();
-    if (['PG', 'Nursery', 'LKG', 'UKG', '1'].includes(cleanCls)) {
+    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim().toLowerCase();
+    if (['pg', 'nursery', 'lkg', 'ukg', '1'].includes(cleanCls)) {
       const ls = String(subjectName).toLowerCase().trim();
       if (ls.includes('drawing') || ls.includes('moral') || ls.includes('gk') || ls.includes('g.k') ||
           ls.includes('rhyme') || ls.includes('rhymes') || ls.includes('hygiene') || ls.includes('oral') || ls.includes('local') || ls === 'lc') {
@@ -2021,9 +2042,15 @@ window.getSubjectFullMarks = getSubjectFullMarks;
  * Mid-Term: thFull = 50% of terminal thFull+prFull (or 25 for minor/oral subjects), prFull = 0
  */
 export function getMidTermSubjectFullMarks(subjectObj, className, markEntry) {
+  const subjectName = (typeof subjectObj === 'string') ? subjectObj : (subjectObj?.name || subjectObj?.subject || '');
+  const ls = String(subjectName).toLowerCase().trim();
+  const isMinorOrOral = ls.includes('oral') || ls.includes('drawing') || ls.includes('rhyme') || ls.includes('hygiene') || ls.includes('moral') || ls.includes('gk') || ls.includes('g.k');
   if (markEntry && markEntry.th_full != null && !isNaN(parseFloat(markEntry.th_full))) {
     const rawTh = parseFloat(markEntry.th_full);
     const rawPr = parseFloat(markEntry.pr_full) || 0;
+    if (rawTh === 50 && rawPr === 0 && isMinorOrOral) {
+      return { thFull: 25, prFull: 0 };
+    }
     if (rawTh <= 50 && rawPr === 0) {
       return { thFull: rawTh, prFull: 0 };
     }
@@ -2035,9 +2062,7 @@ export function getMidTermSubjectFullMarks(subjectObj, className, markEntry) {
       return { thFull: 50, prFull: 0 };
     }
   }
-  const subjectName = (typeof subjectObj === 'string') ? subjectObj : (subjectObj?.name || subjectObj?.subject || '');
-  const ls = String(subjectName).toLowerCase().trim();
-  if (ls.includes('oral') || ls.includes('drawing') || ls.includes('rhyme') || ls.includes('hygiene') || ls.includes('moral')) {
+  if (isMinorOrOral) {
     return { thFull: 25, prFull: 0 };
   }
   const terminal = getSubjectFullMarks(subjectObj, className, markEntry);
@@ -2070,8 +2095,8 @@ export function getSubjectTheoryCredit(subjectObj, className, markEntry) {
   
   // FORCE OVERRIDE for Pre-Primary & Grade 1 & Grade 2-3 Math
   if (className) {
-    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim();
-    if (['PG', 'Nursery', 'LKG', 'UKG', '1'].includes(cleanCls)) {
+    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim().toLowerCase();
+    if (['pg', 'nursery', 'lkg', 'ukg', '1'].includes(cleanCls)) {
        let prCredit = 0;
        if (markEntry && markEntry.pr_credit_hour != null && !isNaN(parseFloat(markEntry.pr_credit_hour))) {
          prCredit = parseFloat(markEntry.pr_credit_hour);
@@ -2084,7 +2109,7 @@ export function getSubjectTheoryCredit(subjectObj, className, markEntry) {
     if (['2', '3'].includes(cleanCls) && (normSub === 'mathematics' || normSub === 'math' || normSub === 'maths')) {
       result = 4.0;
     }
-    if (['PG', 'Nursery', 'LKG', 'UKG'].includes(cleanCls)) {
+    if (['pg', 'nursery', 'lkg', 'ukg'].includes(cleanCls)) {
       if (normSub.includes('oral') || normSub.includes('drawing') || normSub.includes('rhyme') || normSub.includes('hygiene') || normSub.includes('gk') || normSub.includes('moral')) {
         result = 2.0;
       } else if (normSub.includes('skills') || normSub.includes('science') || normSub.includes('creative') || normSub.includes('social') || normSub.includes('math') || normSub.includes('nepali') || normSub.includes('english')) {
@@ -2119,8 +2144,8 @@ export function getSubjectPracticalCredit(subjectObj, className, markEntry) {
   
   // FORCE OVERRIDE for Pre-Primary & Grade 1
   if (className) {
-    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim();
-    if (['PG', 'Nursery', 'LKG', 'UKG', '1'].includes(cleanCls)) {
+    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim().toLowerCase();
+    if (['pg', 'nursery', 'lkg', 'ukg', '1'].includes(cleanCls)) {
       result = 0;
     }
   }
@@ -2585,8 +2610,8 @@ export function hasSubjectPractical(subjectName, className, termName) {
   if (isMid) return false; // Mid-term: no practicals
 
   if (className) {
-    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim();
-    if (['PG', 'Nursery', 'LKG', 'UKG', '1'].includes(cleanCls)) {
+    let cleanCls = String(className || '').trim().replace(/^(?:grade|class)\s*/i, '').trim().toLowerCase();
+    if (['pg', 'nursery', 'lkg', 'ukg', '1'].includes(cleanCls)) {
       return false; // Pre-Primary and Grade 1 never have practicals
     }
   }
@@ -2850,18 +2875,42 @@ export async function callGlmCompletion(payload = {}) {
   const accessToken = sessData?.session?.access_token;
   const runtimeKey = (window.GLM_API_KEY || localStorage.getItem("hg_glm_api_key") || "").trim();
 
+  const parseJsonOrThrow = async (res, label) => {
+    const raw = await res.text();
+    let parsed = null;
+    try { parsed = raw ? JSON.parse(raw) : null; } catch (_) {}
+    if (!res.ok) {
+      const msg = parsed?.error?.message || parsed?.error || raw.slice(0, 200) || `${label} failed with HTTP ${res.status}`;
+      const err = new Error(String(msg));
+      err.status = res.status;
+      throw err;
+    }
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error(`Invalid JSON response from ${label}.`);
+    }
+    return parsed;
+  };
+
   if (accessToken && typeof SUPABASE_URL !== "undefined" && SUPABASE_URL) {
-    const proxyRes = await fetch(`${SUPABASE_URL}/functions/v1/glm-proxy`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${accessToken}`,
-        ...(typeof SUPABASE_ANON_KEY !== "undefined" && SUPABASE_ANON_KEY ? { "apikey": SUPABASE_ANON_KEY } : {})
-      },
-      body: JSON.stringify(payload)
-    });
-    if (proxyRes.ok || !runtimeKey) {
-      return proxyRes;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
+    try {
+      const proxyRes = await fetch(`${SUPABASE_URL}/functions/v1/glm-proxy`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${accessToken}`,
+          ...(typeof SUPABASE_ANON_KEY !== "undefined" && SUPABASE_ANON_KEY ? { "apikey": SUPABASE_ANON_KEY } : {})
+        },
+        body: JSON.stringify(payload),
+        ...(ctrl ? { signal: ctrl.signal } : {})
+      });
+      // Never bypass server RBAC (401/403) with a client-side runtime key
+      if (proxyRes.ok || proxyRes.status === 401 || proxyRes.status === 403 || !runtimeKey) {
+        return await parseJsonOrThrow(proxyRes, "AI proxy");
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   if (!runtimeKey) {
@@ -2869,14 +2918,22 @@ export async function callGlmCompletion(payload = {}) {
   }
   const endpoint = payload.endpoint || "https://api.z.ai/api/paas/v4/chat/completions";
   const { endpoint: _ep, ...rest } = payload;
-  return fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${runtimeKey}`
-    },
-    body: JSON.stringify(rest)
-  });
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
+  try {
+    const directRes = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${runtimeKey}`
+      },
+      body: JSON.stringify(rest),
+      ...(ctrl ? { signal: ctrl.signal } : {})
+    });
+    return await parseJsonOrThrow(directRes, "GLM API");
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 window.callGlmCompletion = callGlmCompletion;
 window.openModal = openModal;
@@ -3241,15 +3298,15 @@ window.serializeCasDetails = function(fallbackParents) {
 };
 
 export function getClassLevel(className) {
-  const match = className ? className.match(/Grade\s+(\d+)/i) : null;
+  const match = className ? String(className).match(/(?:Grade|Class)\s+(\d+)/i) : null;
   if (match) {
     const num = parseInt(match[1]);
     if (num >= 1 && num <= 3) return "Primary";
     if (num >= 4 && num <= 8) return "Basic";
     if (num >= 9 && num <= 12) return "Secondary";
   }
-  const prePrimary = ["PG", "Nursery", "LKG", "UKG"];
-  if (className && prePrimary.includes(className)) return "Primary";
+  const prePrimary = ["pg", "nursery", "lkg", "ukg"];
+  if (className && prePrimary.includes(String(className).trim().toLowerCase())) return "Primary";
   return "Basic";
 }
 window.getClassLevel = getClassLevel;

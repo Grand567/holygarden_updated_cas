@@ -242,7 +242,8 @@
     if (s.includes("nepali") || s.includes("nep") || s.includes("नेपाली")) return "nepali";
     if ((s.includes("opt") || s.includes("ऐच्छिक")) && (s.includes("math") || s.includes("गणित"))) return "opt_math";
     if (s.includes("math") || s.includes("mat") || s.includes("गणित")) return "mathematics";
-    if (s.includes("computer") || s.includes("com") || s.includes("कम्प्युटर")) return "computer_science";
+    if (s.includes("econom") || s.includes("अर्थशास्त्र")) return "economics";
+    if (s.includes("computer") || /\bcomp\b/.test(s) || s.includes("कम्प्युटर")) return "computer_science";
     if (s.includes("account") || s.includes("office") || s.includes("acc") || s.includes("लेखा")) return "accountancy";
     if (s.includes("science") || s.includes("sci") || s.includes("विज्ञान")) return "science";
     if (s.includes("social") || s.includes("soc") || s.includes("सामाजिक")) return "social";
@@ -564,10 +565,10 @@
     let curAct = bd.act_mark !== undefined ? parseFloat(bd.act_mark) : autoActMark;
     let curTerm = bd.term_mark !== undefined ? parseFloat(bd.term_mark) : autoTerminalMark;
 
-    // Recover from previous bug where 0 was saved mistakenly
-    if (curAtt === 0 && autoAttMark > 0) curAtt = autoAttMark;
-    if (curAct === 0 && autoActMark > 0) curAct = autoActMark;
-    if (curTerm === 0 && autoTerminalMark > 0) curTerm = autoTerminalMark;
+    // Only auto-populate when not explicitly saved yet (allows intentional 0 marks)
+    if (bd.att_mark === undefined && curAtt === 0 && autoAttMark > 0) curAtt = autoAttMark;
+    if (bd.act_mark === undefined && curAct === 0 && autoActMark > 0) curAct = autoActMark;
+    if (bd.term_mark === undefined && curTerm === 0 && autoTerminalMark > 0) curTerm = autoTerminalMark;
 
     const isAttAuto = attTotalDays > 0;
     const attBadgeText = isAttAuto 

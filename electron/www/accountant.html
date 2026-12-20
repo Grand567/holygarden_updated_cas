@@ -888,16 +888,19 @@
                 </div>
             </div>
         </div>
+        <!-- Dedicated Report Print Template (prevents wiping #print-area sibling templates) -->
+        <div id="report-print-template" style="display:none; padding: 1.5rem; font-family: 'Inter', sans-serif; color: #000; width: 100%;"></div>
     </div>
 
     <style>
         @media print {
+            html, body, #app { height: auto !important; overflow: visible !important; }
             body * { visibility: hidden; }
             #print-area, #print-area * { visibility: visible; }
             #print-area { position: absolute; left: 0; top: 0; width: 100%; display: block !important; }
             .modal-overlay, .modal-overlay * { visibility: visible; }
             .modal-overlay { position: absolute; left: 0; top: 0; width: 100%; background: white !important; z-index: 9999; }
-            .modal-handle, .modal-close, .btn-primary, .btn-secondary, .header, main { display: none !important; }
+            .modal-handle, .modal-close, .modal-close-btn, .btn-primary, .btn-secondary, .header, main { display: none !important; }
         }
     </style>
 

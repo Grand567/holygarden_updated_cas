@@ -147,11 +147,12 @@ export async function generateStudentAIReport() {
 
         if (stErr || !student) throw new Error("Could not find student record.");
 
-        // 2. Fetch Attendance
-        const { data: attData } = await supabase
+        // 2. Fetch Attendance (schema.sql: no `term` column on public.attendance)
+        const { data: attData, error: attErr } = await supabase
             .from("attendance")
-            .select("status, date, term")
+            .select("status, date")
             .eq("student_id", studentId);
+        if (attErr) throw new Error("Failed to fetch attendance: " + attErr.message);
 
         // 3. Fetch Marks
         const { data: marksData } = await supabase
@@ -216,14 +217,21 @@ export function aggregateStudentData(student, attendance, marks, hwStatus, casOu
     const matchesPeriodDate = (rawDate) => {
         if (!normPeriod || reportType !== "monthly" || nepaliMonthIdx < 0) return true;
         if (!rawDate) return false;
-        const s = String(rawDate).trim();
-        // Match BS YYYY-MM-DD month number (01..12) or month name substring
-        const mmMatch = s.match(/^\d{4}-(\d{2})-/);
-        if (mmMatch) {
-            const mNum = parseInt(mmMatch[1], 10);
-            if (mNum === nepaliMonthIdx + 1) return true;
+        let s = String(rawDate).trim().split("T")[0];
+        // Convert Gregorian AD date (YYYY < 2050) to BS before comparing Nepali month index
+        const yrMatch = s.match(/^(\d{4})-(\d{2})-\d{2}$/);
+        if (yrMatch) {
+            const yr = parseInt(yrMatch[1], 10);
+            if (yr < 2050 && typeof window !== "undefined" && window.NepaliFunctions?.AD2BS) {
+                try {
+                    const bs = window.NepaliFunctions.AD2BS(s, "YYYY-MM-DD", "YYYY-MM-DD");
+                    if (bs && /^\d{4}-\d{2}-\d{2}$/.test(bs)) s = bs;
+                } catch (_) {}
+            }
+            const mmMatch = s.match(/^\d{4}-(\d{2})-/);
+            if (mmMatch && parseInt(mmMatch[1], 10) === nepaliMonthIdx + 1) return true;
         }
-        return s.toLowerCase().includes(normPeriod);
+        return String(rawDate).toLowerCase().includes(normPeriod);
     };
 
     const matchesTerm = (rawTerm) => {
@@ -803,11 +811,12 @@ export async function generateDirectAIReport(studentId) {
 
         if (stErr || !student) throw new Error("Student record not found.");
 
-        // Fetch Attendance
-        const { data: attData } = await supabase
+        // Fetch Attendance (schema.sql: no `term` column on public.attendance)
+        const { data: attData, error: attErr } = await supabase
             .from("attendance")
-            .select("status, date, term")
+            .select("status, date")
             .eq("student_id", studentId);
+        if (attErr) throw new Error("Failed to fetch attendance: " + attErr.message);
 
         // Fetch Marks
         const { data: marksData } = await supabase

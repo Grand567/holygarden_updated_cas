@@ -122,8 +122,7 @@ CREATE TABLE IF NOT EXISTS public.homework (
     task TEXT NOT NULL,
     due TIMESTAMPTZ,
     teacher_id UUID REFERENCES public.profiles(id),
-    created_at TIMESTAMPTZ DEFAULT now(),
-    UNIQUE (date, student_id)
+    created_at TIMESTAMPTZ DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS public.hw_status (

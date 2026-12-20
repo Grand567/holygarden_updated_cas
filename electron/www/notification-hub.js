@@ -389,10 +389,11 @@ export function initNotificationTapListener(onTap) {
 /**
  * Checks if a notification strictly applies to a specific student/child.
  */
-export function isNotificationTargetedToChild(notif, child) {
+export function isNotificationTargetedToChild(notif, child, parentId = null) {
   if (!child || !notif) return false;
   const childClass = normalizeClass(child.class);
   const childId = String(child.id || "").trim().toLowerCase();
+  const safeParentId = parentId ? String(parentId).trim().toLowerCase() : "";
   const targetType = String(notif.target_type || "").toLowerCase().trim();
   const targetVal = String(notif.target_value || notif.recipient_id || "").trim().toLowerCase();
   const recipientId = String(notif.recipient_id || notif.target_value || "").trim().toLowerCase();
@@ -439,9 +440,9 @@ export function isNotificationTargetedToChild(notif, child) {
 
   // 4. MESSAGES & INDIVIDUAL DIRECT NOTICES
   if (targetType === "individual" || targetType === "student" || targetType === "parent") {
-    return targetVal === childId || recipientId === childId;
+    return targetVal === childId || recipientId === childId || (!!safeParentId && (targetVal === safeParentId || recipientId === safeParentId));
   }
-  if (recipientId && recipientId === childId) {
+  if (recipientId && (recipientId === childId || (!!safeParentId && recipientId === safeParentId))) {
     return true;
   }
   if (targetType === "class") {
@@ -470,13 +471,14 @@ export function isNotificationTargetedToChild(notif, child) {
 /**
  * Checks if a notification applies to any of the parent's children.
  */
-export function isNotificationTargetedToParent(notif, childrenList, selectedChild = null) {
+export function isNotificationTargetedToParent(notif, childrenList, selectedChild = null, parentId = null) {
+  const effectiveParentId = parentId || (window.currentParent?.id || null);
   // Check against ALL children in the parent's enrolled list
   if (childrenList && childrenList.length > 0) {
-    return childrenList.some(child => isNotificationTargetedToChild(notif, child));
+    return childrenList.some(child => isNotificationTargetedToChild(notif, child, effectiveParentId));
   }
   if (selectedChild) {
-    return isNotificationTargetedToChild(notif, selectedChild);
+    return isNotificationTargetedToChild(notif, selectedChild, effectiveParentId);
   }
   return false;
 }
@@ -494,7 +496,7 @@ export function isNotificationTargetedToTeacher(notif, teacherId, teacherClasses
   const targetValNorm = normalizeClass(targetVal);
   const normTeacherClasses = (teacherClasses || []).map(c => normalizeClass(c));
 
-  if (targetType === "school" || targetType === "all") return true;
+  if (targetType === "school" || targetType === "all" || targetType === "everyone" || targetType === "public") return true;
   if (targetType === "teacher" || targetType === "staff") {
     return !targetVal || targetVal === String(teacherId);
   }
@@ -511,7 +513,8 @@ export function isNotificationTargetedToTeacher(notif, teacherId, teacherClasses
     return normTeacherClasses.includes(targetValNorm);
   }
 
-  if (notif.type === "notice") return true;
+  if (notif.type === "notice" && targetType !== "individual" && targetType !== "student" && targetType !== "parent") return true;
+  if (notif.type === "leave" && (isAdmin || notif.recipient_id === String(teacherId) || targetVal === String(teacherId))) return true;
 
   return false;
 }
@@ -725,10 +728,10 @@ export async function dispatchStatusBarNotificationForEvent(item, role, userCont
         actionType = "message";
       } else if (item.type === "extra_attendance") {
         notifTitle = item.title || `⏱️ Extra Class Alert`;
-        actionType = "extraclasses";
+        actionType = "extra_attendance";
       } else if (item.type === "extra_test") {
         notifTitle = item.title || `📝 Extra Class Test Result`;
-        actionType = "extraclasses";
+        actionType = "extra_test";
       } else {
         notifTitle = item.title || "School Notification";
       }

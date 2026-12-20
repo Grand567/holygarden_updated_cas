@@ -363,7 +363,7 @@ window.switchTab = function (v29, v30 = true) {
         if (!frame || !frame.contentWindow) return false;
         if (window.supabase) frame.contentWindow.supabase = window.supabase;
         if (typeof frame.contentWindow.injectEMISData === "function" && allStudents && allStudents.length > 0) {
-          const formattedSubs = (allSubjects || []).map(s => typeof s === "string" ? { id: s, name: s } : s).filter(s => s && s.class && s.name);
+          const formattedSubs = (allSubjects || []).map(s => typeof s === "string" ? { id: s, name: s } : s).filter(s => s && s.name);
           const profileData = { name: "HOLY GARDEN ENGLISH SECONDARY SCHOOL", address: "Byasi, Bhaktapur-2, Nepal", estd: "1992", slogan: "Education is the bulwark of the nation", headTeacher: "Shree Krishna Suwal" };
           frame.contentWindow.injectEMISData(allStudents, [], formattedSubs, [], profileData).catch(() => {});
           return true;
@@ -826,17 +826,27 @@ window.openEditTeacherForm = function (v65) {
         throw v91;
       }
 
-      // Dual-sync to relational table extra_class_assignments
+      // EC-01 / ADM-OPS-08: Non-destructive diff-sync of extra_class_assignments
+      // Preserves existing row IDs, start_time, end_time, and student_ids cohorts!
       try {
         const assignedClassNames = new Set(v85.map(c => c.className));
-        for (const classItem of v85) {
-          // Remove previous extra_class_assignments for this teacher in this class
-          await v1.from("extra_class_assignments").delete().eq("teacher_id", v65).eq("class", classItem.className);
-          allExtraClassAssignments = (allExtraClassAssignments || []).filter(a => !(a.teacher_id === v65 && a.class === classItem.className));
+        const { data: existingEcRows } = await v1.from("extra_class_assignments").select("*").eq("teacher_id", v65);
+        const existingList = Array.isArray(existingEcRows) ? existingEcRows : [];
+        const keepIds = new Set();
 
-          // Insert all checked extra class subjects
-          if (classItem.isExtraClassTeacher && classItem.extraClassSubjects && classItem.extraClassSubjects.length > 0) {
-            for (const sub of classItem.extraClassSubjects) {
+        for (const classItem of v85) {
+          const desiredSubs = (classItem.isExtraClassTeacher && Array.isArray(classItem.extraClassSubjects))
+            ? classItem.extraClassSubjects.filter(Boolean)
+            : [];
+          for (const sub of desiredSubs) {
+            const match = existingList.find(r => r.class === classItem.className && String(r.subject || "").toLowerCase().trim() === String(sub).toLowerCase().trim());
+            if (match) {
+              keepIds.add(match.id);
+              if (match.is_active === false) {
+                await v1.from("extra_class_assignments").update({ is_active: true }).eq("id", match.id);
+                match.is_active = true;
+              }
+            } else {
               const payload = {
                 teacher_id: v65,
                 class: classItem.className,
@@ -846,18 +856,20 @@ window.openEditTeacherForm = function (v65) {
                 student_ids: [],
                 is_active: true
               };
-              const { data: newAss } = await v1.from("extra_class_assignments").insert(payload).select().single();
+              const { data: newAss, error: insErr } = await v1.from("extra_class_assignments").insert(payload).select().single();
+              if (insErr) throw insErr;
               if (newAss) {
+                keepIds.add(newAss.id);
                 allExtraClassAssignments.unshift(newAss);
               }
             }
           }
         }
-        // Remove assignments for any classes no longer assigned to this teacher
-        const removed = (allExtraClassAssignments || []).filter(a => a.teacher_id === v65 && !assignedClassNames.has(a.class));
+        // Only deactivate/remove assignments that were explicitly unchecked
+        const removed = existingList.filter(a => !keepIds.has(a.id) || !assignedClassNames.has(a.class));
         for (const rem of removed) {
-          await v1.from("extra_class_assignments").delete().eq("id", rem.id);
-          allExtraClassAssignments = allExtraClassAssignments.filter(a => a.id !== rem.id);
+          await v1.from("extra_class_assignments").update({ is_active: false }).eq("id", rem.id);
+          allExtraClassAssignments = (allExtraClassAssignments || []).map(a => a.id === rem.id ? { ...a, is_active: false } : a);
         }
         localStorage.setItem("cache_extra_class_assignments", JSON.stringify(allExtraClassAssignments));
       } catch (ecSyncErr) {
@@ -3376,7 +3388,7 @@ async function loadParents(v623 = false) {
         window.renderParents();
       }
     }
-    const v626 = await window.fetchAllPaginated((s, e) => v1.from("profiles").select("id, full_name, assigned_classes, can_view_portal, role").eq("role", "parent").range(s, e));
+    const v626 = await window.fetchAllPaginated((s, e) => v1.from("profiles").select("id, full_name, assigned_classes, can_view_portal, can_view_marks, role").eq("role", "parent").range(s, e));
     const v627 = null;
     allParents = v626 || [];
     lastFetch[v624] = v625;
@@ -5049,7 +5061,7 @@ window.exportTeachers = async function () {
     const {
       data: v876,
       error: v877
-    } = await v1.from("profiles").select("id, full_name, phone, mobile, description, assigned_classes").eq("role", "teacher").order("full_name");
+    } = await v1.from("profiles").select("id, full_name, email, phone, mobile, description, assigned_classes").eq("role", "teacher").order("full_name");
     if (v877) {
       throw v877;
     }
@@ -5387,7 +5399,7 @@ window.loadEduScoreSync = async function (ev) {
             throw new Error('EduScore frame not fully loaded.');
         }
         if (window.supabase) frame.contentWindow.supabase = window.supabase;
-        const formattedSubs = (allSubjects || []).map(s => typeof s === "string" ? { id: s, name: s } : s).filter(s => s && s.class && s.name);
+        const formattedSubs = (allSubjects || []).map(s => typeof s === "string" ? { id: s, name: s } : s).filter(s => s && s.name);
         const profileData = { name: "HOLY GARDEN ENGLISH SECONDARY SCHOOL", address: "Byasi, Bhaktapur-2, Nepal", estd: "1992", slogan: "Education is the bulwark of the nation", headTeacher: "Shree Krishna Suwal" };
         await frame.contentWindow.injectEMISData(allStudents || [], [], formattedSubs, [], profileData);
         toast(`Synced ${(allStudents || []).length} students into EduScore!`, 3000);
@@ -5418,7 +5430,8 @@ window.renderAdminLessonPlans = async function() {
     listDiv.innerHTML = '<div style="text-align:center; padding:2rem;"><div class="spinner" style="margin:0 auto"></div><p style="color:var(--text-muted);margin-top:0.5rem;">Loading Lesson Plans...</p></div>';
     
     try {
-        let query = window.supabase.from('lesson_plans').select('*').or('is_hidden.is.null,is_hidden.eq.false').order('date', { ascending: false }).limit(50);
+        // ADM-OPS-23: Admin sees all lesson plans including hidden ones
+        let query = window.supabase.from('lesson_plans').select('*').order('date', { ascending: false }).limit(50);
         if (filterClass) {
             query = query.eq('class_name', filterClass);
         }
@@ -5923,15 +5936,15 @@ window.saveExtraClassAssignment = async function(e, assignmentId = "") {
             }
         }
 
+        if (error) throw error;
         // Keep local cache updated
         localStorage.setItem("cache_extra_class_assignments", JSON.stringify(allExtraClassAssignments));
         closeModal();
         toast("Extra Class Teacher assigned successfully! ✓");
         window.renderAdminExtraClassesList();
     } catch (err) {
-        console.warn("Assignment save fallback:", err);
-        closeModal();
-        toast("Extra Class Teacher assignment saved locally! ✓");
+        console.error("Assignment save failed:", err);
+        toast("Failed to save Extra Class assignment: " + (err?.message || err));
     } finally {
         _savingExtraClassAssignment = false;
         if (submitBtn) submitBtn.disabled = false;
@@ -5941,13 +5954,15 @@ window.saveExtraClassAssignment = async function(e, assignmentId = "") {
 window.deleteExtraClassAssignment = async function(id) {
     if (!confirm("Are you sure you want to remove this extra class assignment?")) return;
     try {
-        await v1.from("extra_class_assignments").delete().eq("id", id);
+        const { error } = await v1.from("extra_class_assignments").delete().eq("id", id);
+        if (error) throw error;
         allExtraClassAssignments = (allExtraClassAssignments || []).filter(a => a.id !== id);
         localStorage.setItem("cache_extra_class_assignments", JSON.stringify(allExtraClassAssignments));
         toast("Assignment removed.");
         window.renderAdminExtraClassesList();
     } catch (e) {
         console.error("Delete error:", e);
+        toast("Failed to remove assignment: " + (e?.message || e));
     }
 };
 
@@ -6148,14 +6163,14 @@ window.saveExtraClassTest = async function(e, testId = "") {
             }
         }
 
+        if (error) throw error;
         localStorage.setItem("cache_extra_class_tests", JSON.stringify(allExtraClassTests));
         closeModal();
         toast("Friday/Saturday Test scheduled successfully! ✓");
         window.renderAdminExtraTestsList();
     } catch (err) {
-        console.warn("Test schedule save fallback:", err);
-        closeModal();
-        toast("Test scheduled locally! ✓");
+        console.error("Test schedule save failed:", err);
+        toast("Failed to schedule test: " + (err?.message || err));
     } finally {
         _savingExtraClassTest = false;
         if (submitBtn) submitBtn.disabled = false;
@@ -6165,13 +6180,15 @@ window.saveExtraClassTest = async function(e, testId = "") {
 window.deleteExtraClassTest = async function(id) {
     if (!confirm("Are you sure you want to delete this scheduled test?")) return;
     try {
-        await v1.from("extra_class_tests").delete().eq("id", id);
+        const { error } = await v1.from("extra_class_tests").delete().eq("id", id);
+        if (error) throw error;
         allExtraClassTests = (allExtraClassTests || []).filter(t => t.id !== id);
         localStorage.setItem("cache_extra_class_tests", JSON.stringify(allExtraClassTests));
         toast("Test removed.");
         window.renderAdminExtraTestsList();
     } catch (e) {
         console.error("Delete error:", e);
+        toast("Failed to delete test: " + (e?.message || e));
     }
 };
 

@@ -6872,21 +6872,16 @@ window.downloadMarksFromCloud = async function() {
         const eduStudents = await db.getAll('students');
         const classEduStudents = eduStudents.filter(s => normalizeClassName(s.class) === normLocalCls);
 
-        const matchRoll = (r1, r2) => String(r1 || '').trim().replace(/^0+/, '') === String(r2 || '').trim().replace(/^0+/, '');
+        const matchRoll = (r1, r2) => {
+            const a = String(r1 ?? '').trim().replace(/^0+/, '');
+            const b = String(r2 ?? '').trim().replace(/^0+/, '');
+            return a !== '' && b !== '' && a === b;
+        };
         
         let updatedCount = 0;
         let skippedReasons = new Set();
         const classSubjects = await getSortedSubjectsForClass(cls);
-
-        // Clear previous marks for this class in this exam before syncing fresh term data
         const studentIdsInClass = new Set(classEduStudents.map(s => s.id));
-        const allLocalMarks = await db.getAll('marks');
-        for (const m of allLocalMarks) {
-            if (m.examId === examId && studentIdsInClass.has(m.studentId)) {
-                await db.delete('marks', m.id);
-            }
-        }
-
         const marksToSaveMap = new Map();
 
         for (const pm of practicalMarks) {
@@ -7033,7 +7028,14 @@ window.downloadMarksFromCloud = async function() {
             }
         }
 
+        // ADM-SYS-15: Only clear local marks AFTER verifying at least one cloud row matched
         if (marksToSaveMap.size > 0) {
+            const allLocalMarks = await db.getAll('marks');
+            for (const m of allLocalMarks) {
+                if (m.examId === examId && studentIdsInClass.has(m.studentId)) {
+                    await db.delete('marks', m.id);
+                }
+            }
             await db.bulkPut('marks', Array.from(marksToSaveMap.values()));
         }
 
@@ -7135,7 +7137,7 @@ window.uploadGPAsToCloud = async function() {
                 const prScore = markEntry.practicalMarks;
                 if ((thScore === '' || thScore == null) && (prScore === '' || prScore == null)) continue;
                 
-                let targetEmisName = window.getCloudSubjectName ? window.getCloudSubjectName(subName) : subName;
+                let targetEmisName = window.getCloudSubjectName ? window.getCloudSubjectName(subName) : (typeof normalizeSubjectName === 'function' ? normalizeSubjectName(subName) : subName);
 
                 const isMidTerm = window.isMidTermExam ? window.isMidTermExam(exam) : (exam && exam.type === 'mid-term');
                 if (/^(FINAL_GPA_|META_|ISSUE_DATE_|TERM_ISSUE_DATE_)/i.test(subName)) continue;

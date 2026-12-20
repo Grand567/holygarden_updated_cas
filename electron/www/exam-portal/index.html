@@ -4353,7 +4353,7 @@ window.loadStudentsForMarks = async function() {
             });
 
             if (emisStudentsForClass.length > 0) {
-                const matchRoll = (r1, r2) => String(r1 || '').trim().replace(/^0+/, '') === String(r2 || '').trim().replace(/^0+/, '');
+                const matchRoll = (r1, r2) => { const a = String(r1 ?? '').trim().replace(/^0+/, ''); const b = String(r2 ?? '').trim().replace(/^0+/, ''); return a !== '' && b !== '' && a === b; };
                 const emisIdToLocalId = {};
                 for (const es of emisStudentsForClass) {
                     let ls = students.find(s => matchRoll(s.rollNo, es.roll));
@@ -4759,7 +4759,7 @@ window.saveAllMarksForStudent = async function(studentId, examId, cls, btnElemen
                     if (classNumMatch) { const m = String(s.class).match(/\d+/); if (m && m[0] === classNum) return true; }
                     return false;
                 });
-                const matchRoll = (r1, r2) => String(r1 || '').trim().replace(/^0+/, '') === String(r2 || '').trim().replace(/^0+/, '');
+                const matchRoll = (r1, r2) => { const a = String(r1 ?? '').trim().replace(/^0+/, ''); const b = String(r2 ?? '').trim().replace(/^0+/, ''); return a !== '' && b !== '' && a === b; };
                 const localStudent = await db.get('students', studentId);
                 const emisStudent = localStudent
                     ? (emisStudentsForClass.find(s => matchRoll(s.roll, localStudent.rollNo)) || emisStudentsForClass.find(s => String(s.name || '').trim().toLowerCase() === String(localStudent.name || '').trim().toLowerCase()))
@@ -5027,7 +5027,7 @@ window.exportConsolidatedLedgerExcel = async function() {
             const prPercentage = prFull > 0 ? (finalPr / prFull) * 100 : 0;
 
             let thPass = thFull > 0 ? thPercentage >= 35 : true;
-            let prPass = prFull > 0 ? prPercentage >= 40 : true;
+            let prPass = prFull > 0 ? prPercentage >= 35 : true;
 
             let thGradeData = getGradeFromPercentage(thPercentage);
             let prGradeData = getGradeFromPercentage(prPercentage);
@@ -5330,7 +5330,7 @@ window.ensureCloudMarksSyncedToIndexedDb = async function(cls, examId) {
 
         if (emisStudentsForClass.length === 0) return;
 
-        const matchRoll = (r1, r2) => String(r1 || '').trim().replace(/^0+/, '') === String(r2 || '').trim().replace(/^0+/, '');
+        const matchRoll = (r1, r2) => { const a = String(r1 ?? '').trim().replace(/^0+/, ''); const b = String(r2 ?? '').trim().replace(/^0+/, ''); return a !== '' && b !== '' && a === b; };
         const emisIdToLocalStudent = {};
         for (const es of emisStudentsForClass) {
             let ls = students.find(s => matchRoll(s.rollNo, es.roll));
@@ -5338,7 +5338,7 @@ window.ensureCloudMarksSyncedToIndexedDb = async function(cls, examId) {
             if (ls) emisIdToLocalStudent[String(es.id)] = ls;
         }
 
-        const emisIntIds = emisStudentsForClass.map(s => Number(s.id));
+        const emisIntIds = emisStudentsForClass.map(s => String(s.id));
         const { data: emisSubjects } = await window.supabase.from('subjects').select('id, name');
         let allPData = [];
         for (let i = 0; i < emisIntIds.length; i += 15) {
@@ -5551,7 +5551,7 @@ window.printConsolidatedLedger = async function() {
             const prPercentage = prFull > 0 ? (finalPr / prFull) * 100 : 0;
 
             let thPass = thFull > 0 ? thPercentage >= 35 : true;
-            let prPass = prFull > 0 ? prPercentage >= 40 : true;
+            let prPass = prFull > 0 ? prPercentage >= 35 : true;
 
             let thGradeData = getGradeFromPercentage(thPercentage);
             let prGradeData = getGradeFromPercentage(prPercentage);
@@ -5757,7 +5757,7 @@ window.printConsolidatedGradeLedger = async function() {
             const prPercentage = prFull > 0 ? (finalPr / prFull) * 100 : 0;
 
             let thPass = thFull > 0 ? thPercentage >= 35 : true;
-            let prPass = prFull > 0 ? prPercentage >= 40 : true;
+            let prPass = prFull > 0 ? prPercentage >= 35 : true;
 
             let thGradeData = getGradeFromPercentage(thPercentage);
             let prGradeData = getGradeFromPercentage(prPercentage);
@@ -6885,7 +6885,7 @@ window.downloadMarksFromCloud = async function() {
         
         if (!emisStudents || emisStudents.length === 0) return alert("No students found in Holy EMIS for class " + cls);
  
-        const studentIds = emisStudents.map(s => Number(s.id));
+        const studentIds = emisStudents.map(s => String(s.id));
         let allPracticalMarks = [];
         
         for (let i = 0; i < studentIds.length; i += 15) {
@@ -6947,7 +6947,7 @@ window.downloadMarksFromCloud = async function() {
         const classEduStudents = eduStudents.filter(s => s.class === cls);
 
         const normalize = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const matchRoll = (r1, r2) => String(r1 || '').trim().replace(/^0+/, '') === String(r2 || '').trim().replace(/^0+/, '');
+        const matchRoll = (r1, r2) => { const a = String(r1 ?? '').trim().replace(/^0+/, ''); const b = String(r2 ?? '').trim().replace(/^0+/, ''); return a !== '' && b !== '' && a === b; };
         
         let updatedCount = 0;
         let skippedReasons = new Set();
@@ -7077,7 +7077,7 @@ window.uploadGPAsToCloud = async function() {
         const classEduStudents = eduStudents.filter(s => s.class === cls);
 
         const normalize = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const matchRoll = (r1, r2) => String(r1 || '').trim().replace(/^0+/, '') === String(r2 || '').trim().replace(/^0+/, '');
+        const matchRoll = (r1, r2) => { const a = String(r1 ?? '').trim().replace(/^0+/, ''); const b = String(r2 ?? '').trim().replace(/^0+/, ''); return a !== '' && b !== '' && a === b; };
         
         const toUpsert = [];
         let skippedReasons = new Set();
@@ -7086,7 +7086,7 @@ window.uploadGPAsToCloud = async function() {
         // Pre-fetch existing practical marks from student_practical_marks & marks table to preserve practical scores
         let emisPrMarksMap = {};
         try {
-            const emisIntIds = emisStudents.map(s => Number(s.id));
+            const emisIntIds = emisStudents.map(s => String(s.id));
             for (let i = 0; i < emisIntIds.length; i += 15) {
                 const chunk = emisIntIds.slice(i, i + 15);
                 const { data: pData } = await window.supabase
@@ -7198,7 +7198,7 @@ window.uploadGPAsToCloud = async function() {
                 const prPercentage = prFull > 0 ? (finalPr / prFull) * 100 : 0;
 
                 let thPass = thFull > 0 ? thPercentage >= 35 : true;
-                let prPass = prFull > 0 ? prPercentage >= 40 : true;
+                let prPass = prFull > 0 ? prPercentage >= 35 : true;
                 let thGradeData = window.getGradeFromPercentage(thPercentage);
                 let prGradeData = window.getGradeFromPercentage(prPercentage);
                 if(!thPass) { thGradeData = { grade: 'NG', point: 0.0 }; }

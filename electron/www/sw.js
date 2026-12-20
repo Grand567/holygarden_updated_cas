@@ -1,4 +1,4 @@
-const CACHE_NAME = 'holy-emis-cache-v18';
+const CACHE_NAME = 'holy-emis-cache-v19';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -74,8 +74,8 @@ self.addEventListener('fetch', event => {
   
   const url = new URL(event.request.url);
   
-  // Do not intercept API, Supabase, or external CDN calls
-  if (url.hostname.includes('supabase.co') || url.hostname.includes('googleapis.com')) {
+  // Do not cache or intercept API, Supabase, external CDN, or build-version probe calls
+  if (url.hostname.includes('supabase.co') || url.hostname.includes('googleapis.com') || url.pathname.endsWith('/build.json')) {
     return;
   }
   
@@ -90,10 +90,10 @@ self.addEventListener('fetch', event => {
           }
           return fetchResponse;
         })
-        .catch(() => caches.match(event.request).then(cached => {
+        .catch(() => caches.match(event.request, { ignoreSearch: true }).then(cached => {
           if (cached) return cached;
           if (event.request.mode === 'navigate') {
-            return caches.match('/login.html').then(r => r || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } }));
+            return caches.match('/login.html', { ignoreSearch: true }).then(r => r || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } }));
           }
           return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
         }))
@@ -103,7 +103,7 @@ self.addEventListener('fetch', event => {
 
   // Stale-While-Revalidate for images, fonts, and static media
   event.respondWith(
-    caches.match(event.request).then(cachedResponse => {
+    caches.match(event.request, { ignoreSearch: true }).then(cachedResponse => {
       const fetchPromise = fetch(event.request).then(networkResponse => {
         if (networkResponse && networkResponse.status === 200) {
           const responseClone = networkResponse.clone();

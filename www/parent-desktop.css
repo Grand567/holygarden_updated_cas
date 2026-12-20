@@ -1232,6 +1232,9 @@ input.no-arrow::-webkit-list-button {
     .grade-sheet-scroll-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .grade-sheet { zoom: 0.45; }
 }
+@media print {
+    .grade-sheet { zoom: 1 !important; }
+}
 
 /* ============================================================
    DESKTOP LAYOUT — screens wider than 960px

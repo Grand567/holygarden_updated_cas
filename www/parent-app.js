@@ -379,16 +379,25 @@ async function fetchHomeroomTeacher(v23) {
     } catch (v26) {}
   }
   try {
-    const {
-      data: v27,
-      error: v28
-    } = await v1.from("profiles").select("id, full_name, assigned_classes, mobile, description").eq("role", "teacher");
-    if (v28) {
-      throw v28;
+    // PAR-OPS-01 / PAR-PRI-01 / PAR-SEC-01: Use SECURITY DEFINER get_teacher_directory() RPC
+    // so parents can read teacher names/mobiles/classes under strict profiles RLS.
+    let v27 = null;
+    try {
+      const rpcRes = await v1.rpc("get_teacher_directory");
+      if (!rpcRes.error && Array.isArray(rpcRes.data)) v27 = rpcRes.data;
+    } catch (_rpcErr) {}
+    if (!v27) {
+      const {
+        data: fbData,
+        error: v28
+      } = await v1.from("profiles").select("id, full_name, assigned_classes, mobile, description").eq("role", "teacher");
+      if (v28) throw v28;
+      v27 = fbData;
     }
+    const normCls = c => String(c || "").replace(/^(grade|class)\s*/i, "").replace(/\s+/g, " ").trim().toLowerCase();
     for (const v29 of v27 || []) {
       const v30 = safeParseAssignments(v29.assigned_classes);
-      const v31 = v30.some(v32 => v32.className && v23 && v32.className.trim().toLowerCase() === v23.trim().toLowerCase() && (v32.isHomeroom === true || v32.isHomeroom === "true" || v32.isHomeroom === 1 || v32.isHomeroom === "1"));
+      const v31 = v30.some(v32 => v32.className && v23 && normCls(v32.className) === normCls(v23) && (v32.isHomeroom === true || v32.isHomeroom === "true" || v32.isHomeroom === 1 || v32.isHomeroom === "1"));
       if (v31) {
         sessionStorage.setItem(v24, JSON.stringify(v29));
         return v29;
@@ -402,6 +411,12 @@ async function fetchHomeroomTeacher(v23) {
 window.viewChild = async function (v34, v35 = true) {
   selectedChild = myChildren.find(v41 => v41.id === v34);
   if (!selectedChild) return;
+  // PAR-PRI-04: Expose selectedChild on window for printCASReportCard()
+  window.selectedChild = selectedChild;
+  // PAR-SEC-07 / PAR-PRI-17: Reset sibling-scoped UI state on child switch
+  window._parentAttMode = "regular";
+  window._parentMarksMode = "regular";
+  window._selectedParentTestSeries = null;
 
   if (typeof syncSessionToNative === "function" && currentParent && selectedChild) {
     syncSessionToNative({
@@ -2211,9 +2226,23 @@ async function handleLeaveSubmit(v194) {
     toast("Please fill in Start Date, End Date, and Reason.");
     return;
   }
+  // PAR-OPS-08: Strict BS date format validation before BS2AD conversion
+  const bsDateRe = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[0-2])$/;
+  if (!bsDateRe.test(v195) || !bsDateRe.test(v196)) {
+    toast("Please select valid BS dates (YYYY-MM-DD, year 2070+).");
+    return;
+  }
+  if (parseInt(v195.slice(0, 4), 10) < 2070 || parseInt(v196.slice(0, 4), 10) < 2070) {
+    toast("Please enter valid Bikram Sambat (BS) dates.");
+    return;
+  }
   const v199 = window.NepaliFunctions ? window.NepaliFunctions.BS2AD(v195) : v195;
   const v200 = window.NepaliFunctions ? window.NepaliFunctions.BS2AD(v196) : v196;
-  if (v199 && v200 && String(v200) < String(v199)) {
+  if (!v199 || !v200) {
+    toast("Invalid BS date selected. Please pick a valid date.");
+    return;
+  }
+  if (String(v200) < String(v199)) {
     toast("End Date cannot be earlier than Start Date.");
     return;
   }
@@ -2293,18 +2322,29 @@ async function renderAccount() {
     }).join("")}
   ` : "";
 
+  window._parentFonepayBills = {};
+  if (firstUnpaid) {
+    window._parentFonepayBills[String(firstUnpaid.id)] = {
+      id: String(firstUnpaid.id),
+      due: Math.max(0, (Number(firstUnpaid.total_fee) || 0) - (Number(firstUnpaid.paid_amount) || 0)),
+      title: String(firstUnpaid.term_or_month || "Fee")
+    };
+  }
+  (activeFees || []).forEach(f => {
+    const due = Math.max(0, (Number(f.total_fee) || 0) - (Number(f.paid_amount) || 0));
+    if (due > 0) window._parentFonepayBills[String(f.id)] = { id: String(f.id), due, title: String(f.term_or_month || "Fee") };
+  });
   return `
         <div style="padding:1rem;">
             <div class="card" style="background:var(--primary-light); text-align:center; padding:1.75rem; border-radius:1.5rem;">
                 <div style="font-weight:800; font-size:0.75rem; color:var(--primary); text-transform:uppercase;">TOTAL OUTSTANDING${schoolPan}</div>
                 <h1 style="font-size:2.4rem; margin:0.5rem 0; color:${totalOutstanding > 0 ? "#dc2626" : "#16a34a"};">Rs. ${totalOutstanding.toLocaleString()}</h1>
-                ${firstUnpaid ? `<button class="btn btn-primary btn-sm" style="margin-top:0.5rem;" onclick="window.openParentFonepayModal('${escapeHtml(String(firstUnpaid.id))}', ${Math.max(0, (Number(firstUnpaid.total_fee) || 0) - (Number(firstUnpaid.paid_amount) || 0))}, '${escapeHtml(String(firstUnpaid.term_or_month || "Fee")).replace(/'/g, "\\'")}')">Pay Bill via FonePay QR</button>` : ""}
+                ${firstUnpaid ? `<button class="btn btn-primary btn-sm" style="margin-top:0.5rem;" data-fp-id="${escapeHtml(String(firstUnpaid.id))}" onclick="const b=window._parentFonepayBills[this.dataset.fpId]; if(b) window.openParentFonepayModal(b.id, b.due, b.title);">Pay Bill via FonePay QR</button>` : ""}
             </div>
             
             <h4 style="margin:1.5rem 0 0.75rem 0;">Fee History</h4>
             ${activeFees.length ? activeFees.map(f => {
               const due = Math.max(0, (Number(f.total_fee) || 0) - (Number(f.paid_amount) || 0));
-              const safeTitle = escapeHtml(String(f.term_or_month || "Fee")).replace(/'/g, "\\'");
               return `
                 <div class="card" style="margin-bottom:0.75rem; padding:1rem; border-left:4px solid ${due > 0 ? "#ef4444" : "#10b981"};">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
@@ -2315,7 +2355,7 @@ async function renderAccount() {
                         <div style="text-align:right;">
                             <div style="font-weight:800; color:${due > 0 ? "#dc2626" : "#16a34a"};">${due > 0 ? "Rs. " + due.toLocaleString() : "Cleared"}</div>
                             <small style="color:var(--text-muted);">Total: Rs. ${Number(f.total_fee || 0).toLocaleString()}</small>
-                            ${due > 0 ? `<div style="margin-top:4px;"><button class="btn btn-xs btn-primary" style="font-size:0.7rem; padding:3px 8px;" onclick="window.openParentFonepayModal('${escapeHtml(String(f.id))}', ${due}, '${safeTitle}')">Pay FonePay</button></div>` : ""}
+                            ${due > 0 ? `<div style="margin-top:4px;"><button class="btn btn-xs btn-primary" style="font-size:0.7rem; padding:3px 8px;" data-fp-id="${escapeHtml(String(f.id))}" onclick="const b=window._parentFonepayBills[this.dataset.fpId]; if(b) window.openParentFonepayModal(b.id, b.due, b.title);">Pay FonePay</button></div>` : ""}
                         </div>
                     </div>
                 </div>`;
@@ -2614,8 +2654,12 @@ function initRealtime() {
     if (isTargetedToParent(notif, myChildren)) {
       playNotificationSound();
       toast("🔔 " + (notif.title || 'New Notification'));
-      window.showNoticePopupModal(notif);
-      updateBadges();
+      if (notif.type !== 'homework') {
+        window.showNoticePopupModal(notif);
+        updateBadges();
+      } else {
+        updateBadges();
+      }
       // DISPATCH LIVE MOBILE OS STATUS BAR NOTIFICATION (Suppress daytime homework spam; handled by 5 PM digest)
       if (notif.type !== 'homework') {
         const shownKey = "notif_pushed_" + notif.id;
@@ -2989,7 +3033,15 @@ async function renderCAS() {
   // but CAS config uses "Class N". We normalize BOTH sides to "Class N" for comparison.
   let teacherAssignedSubjects = [];
   try {
-    const { data: teacherProfiles } = await v1.from("profiles").select("id, full_name, assigned_classes").eq("role", "teacher");
+    let teacherProfiles = null;
+    try {
+      const rpcRes = await v1.rpc("get_teacher_directory");
+      if (!rpcRes.error && Array.isArray(rpcRes.data)) teacherProfiles = rpcRes.data;
+    } catch (_rpcErr) {}
+    if (!teacherProfiles) {
+      const { data: fbProfiles } = await v1.from("profiles").select("id, full_name, assigned_classes").eq("role", "teacher");
+      teacherProfiles = fbProfiles;
+    }
     // Normalize child's class to CAS "Class N" format (Grade 1 → Class 1, Class 1 → Class 1)
     const childClassNormalized = v268.trim().replace(/^grade\s*/i, "Class ").replace(/\s+/g, " ").trim();
     (teacherProfiles || []).forEach(tp => {
