@@ -15,8 +15,9 @@ const corsHeaders = {
 };
 
 const ALLOWED_ENDPOINTS = new Set([
-  "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+  "https://api.z.ai/api/paas/v4/chat/completions",
   "https://api.z.ai/api/openai/v1/chat/completions",
+  "https://open.bigmodel.cn/api/paas/v4/chat/completions",
 ]);
 
 Deno.serve(async (req) => {
@@ -71,9 +72,9 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json();
-    const endpoint = ALLOWED_ENDPOINTS.has(body?.endpoint)
-      ? body.endpoint
-      : "https://open.bigmodel.cn/api/paas/v4/chat/completions";
+    const defaultEndpoint = (Deno.env.get("GLM_ENDPOINT") || "https://api.z.ai/api/paas/v4/chat/completions").trim();
+    const explicitEndpoint = ALLOWED_ENDPOINTS.has(body?.endpoint) ? body.endpoint : null;
+    const primaryEndpoint = explicitEndpoint || (ALLOWED_ENDPOINTS.has(defaultEndpoint) ? defaultEndpoint : "https://api.z.ai/api/paas/v4/chat/completions");
 
     const upstreamPayload: Record<string, unknown> = {
       model: String(body?.model || "glm-4-flash"),
@@ -83,7 +84,7 @@ Deno.serve(async (req) => {
     if (typeof body?.max_tokens === "number") upstreamPayload.max_tokens = body.max_tokens;
     if (body?.response_format) upstreamPayload.response_format = body.response_format;
 
-    const upstreamRes = await fetch(endpoint, {
+    let upstreamRes = await fetch(primaryEndpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -91,6 +92,18 @@ Deno.serve(async (req) => {
       },
       body: JSON.stringify(upstreamPayload),
     });
+
+    // If no explicit endpoint was passed and z.ai rejects auth, retry bigmodel.cn transparently
+    if (!explicitEndpoint && upstreamRes.status === 401 && primaryEndpoint.includes("api.z.ai")) {
+      upstreamRes = await fetch("https://open.bigmodel.cn/api/paas/v4/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${glmApiKey}`,
+        },
+        body: JSON.stringify(upstreamPayload),
+      });
+    }
 
     const text = await upstreamRes.text();
     return new Response(text, {

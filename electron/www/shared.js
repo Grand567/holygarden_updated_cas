@@ -2867,7 +2867,7 @@ export async function callGlmCompletion(payload = {}) {
   if (!runtimeKey) {
     throw new Error("AI proxy unavailable and no runtime GLM_API_KEY configured.");
   }
-  const endpoint = payload.endpoint || "https://open.bigmodel.cn/api/paas/v4/chat/completions";
+  const endpoint = payload.endpoint || "https://api.z.ai/api/paas/v4/chat/completions";
   const { endpoint: _ep, ...rest } = payload;
   return fetch(endpoint, {
     method: "POST",
