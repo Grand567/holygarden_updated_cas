@@ -1151,6 +1151,16 @@ tbody tr:hover td.sticky-col-2 {
                         <label>Total Working Days</label>
                         <input type="number" id="marks-working-days" placeholder="Total Days" onchange="saveMarksWorkingDays()">
                     </div>
+                    <div class="form-group" style="grid-column: span 2; min-width: 280px;">
+                        <label>Attendance Range (Auto from EMIS — Editable)</label>
+                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                            <input type="date" id="marks-att-start-date" title="Attendance Start Date (AD)" onchange="saveMarksAttDateRange()" style="flex:1; min-width:125px; padding:6px 8px;">
+                            <span style="font-size:12px; color:#64748b; font-weight:700;">to</span>
+                            <input type="date" id="marks-att-end-date" title="Attendance End Date (AD)" onchange="saveMarksAttDateRange()" style="flex:1; min-width:125px; padding:6px 8px;">
+                            <button type="button" id="btn-autofill-attendance" onclick="autoFillAttendanceFromCloud()" style="background:#0ea5e9; color:#fff; border:none; border-radius:6px; padding:7px 10px; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap;">📅 Auto-Fill from EMIS</button>
+                        </div>
+                        <small id="marks-att-range-hint" style="display:block; color:#64748b; font-size:11px; margin-top:3px;"></small>
+                    </div>
                 </div>
             </div>
 
@@ -1891,6 +1901,44 @@ tbody tr:hover td.sticky-col-2 {
             if (clean.includes('hygiene')) return 'hygiene';
             return clean;
         }
+
+        // Exact Saved / Teacher canonical Cloud subject key (matches www/shared.js getCloudSubjectName)
+        function getCloudSubjectName(rawSubject) {
+            if (!rawSubject) return "";
+            if (window.parent && window.parent !== window && typeof window.parent.getCloudSubjectName === 'function') {
+                return window.parent.getCloudSubjectName(rawSubject);
+            }
+            const trimmed = String(rawSubject).trim();
+            const lower = trimmed.toLowerCase().replace(/[\.\_\-\/]+/g, ' ').replace(/\s+/g, ' ').trim();
+            // Preserve Pre-Primary & Primary distinct subject keys before fuzzy collapse
+            if (lower === 'mero serofero' || lower === 'hamro serofero' || lower === 'sero fero' || lower === '\u0939\u093e\u092e\u094d\u0930\u094b \u0938\u0947\u0930\u094b\u092b\u0947\u0930\u094b') return 'Mero Serofero';
+            if (lower === 'social & creative' || lower === 'social and creative') return 'Social & Creative';
+            if (lower === 'english skills') return 'English Skills';
+            if (lower === 'nepali skills') return 'Nepali Skills';
+            if (lower === 'mathematics skills' || lower === 'math skills' || lower === 'maths skills') return 'Mathematics Skills';
+            if (lower === 'english oral') return 'English Oral';
+            if (lower === 'nepali oral') return 'Nepali Oral';
+            if (lower === 'maths oral' || lower === 'math oral') return 'Maths Oral';
+            if (lower === 'rhyme' || lower === 'rhymes') return trimmed;
+            if (lower === 'drawing') return 'Drawing';
+            if (lower === 'hygiene') return 'Hygiene';
+            if (lower === 'moral' || lower === 'moral education' || lower === 'naitik') return 'Moral';
+            // Secondary & Basic canonical Cloud keys (exact match with www/shared.js)
+            const norm = normalizeSubjectName(trimmed);
+            const cloudMap = {
+                'mathematics': 'Math',
+                'science & technology': 'Science',
+                'social studies': 'Social',
+                'computer science': 'Computer',
+                'gk': 'G.K.',
+                'health, physical & creative arts': 'Health',
+                'local subject': 'LC',
+                'optional mathematics': 'Opt Math',
+                'optional accountancy': 'Account'
+            };
+            return cloudMap[norm] || trimmed;
+        }
+        window.getCloudSubjectName = getCloudSubjectName;
 
         // Global Error Handlers to display Toast notifications instead of freezing silently
         window.onerror = function(message, source, lineno, colno, error) {
@@ -4661,6 +4709,17 @@ window.loadStudentsForMarks = async function() {
     document.getElementById('marks-working-days').value = wdRec ? wdRec.value : '';
     document.getElementById('marks-working-days').onchange = saveMarksWorkingDays;
 
+    // Auto-populate chained Attendance Start/End Date inputs (editable)
+    try {
+        const range = await computeTermAttendanceDateRange(exam, await db.getAll('exams'), cls);
+        const startEl = document.getElementById('marks-att-start-date');
+        const endEl = document.getElementById('marks-att-end-date');
+        const hintEl = document.getElementById('marks-att-range-hint');
+        if (startEl) startEl.value = range.startDate || '';
+        if (endEl) endEl.value = range.endDate || '';
+        if (hintEl) hintEl.textContent = range.ruleLabel || '';
+    } catch (_rangeErr) {}
+
     let html = `
         <div class="marks-table-wrap">
         <table id="ledger-table">
@@ -5598,6 +5657,214 @@ window.saveMarksWorkingDays = async function() {
         alert('Total Working Days Saved!');
     }
 }
+
+// Helper: classify exam term for chained attendance windows
+function _classifyTermSlot(examObj) {
+    const txt = String((examObj && (examObj.name || '')) + ' ' + (examObj && (examObj.type || ''))).toLowerCase().replace(/[\s\-_]/g, '');
+    if (txt.includes('firstmid') || txt.includes('1stmid')) return 'first_mid';
+    if (txt.includes('secondmid') || txt.includes('2ndmid')) return 'second_mid';
+    if (txt.includes('thirdmid') || txt.includes('3rdmid')) return 'third_mid';
+    if (txt.includes('final') || txt.includes('thirdterm') || txt.includes('3rdterm') || txt.includes('annual')) return 'final_term';
+    if (txt.includes('secondterm') || txt.includes('2ndterm')) return 'second_term';
+    if (txt.includes('firstterm') || txt.includes('1stterm')) return 'first_term';
+    if (txt.includes('mid')) return 'first_mid';
+    return 'other';
+}
+
+function _addDaysIso(dateStr, days) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+    const d = new Date(dateStr + 'T00:00:00Z');
+    if (isNaN(d.getTime())) return '';
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+}
+
+function _getSessionStartFallback() {
+    // Active Nepal academic year Baisakh 1 (~April 14 of (BS_YEAR - 57))
+    const yrStr = sessionStorage.getItem('academic_year') || '';
+    const bsYear = parseInt(yrStr, 10);
+    if (bsYear >= 2070 && bsYear <= 2100) {
+        return `${bsYear - 57}-04-14`;
+    }
+    const now = new Date();
+    const adYr = (now.getMonth() >= 3) ? now.getFullYear() : (now.getFullYear() - 1);
+    return `${adYr}-04-14`;
+}
+
+async function _getSavedExamEndDate(targetExam) {
+    if (!targetExam) return '';
+    if (targetExam.attEndDate && /^\d{4}-\d{2}-\d{2}$/.test(targetExam.attEndDate)) return targetExam.attEndDate;
+    const gRec = await db.get('settings', `att_range_global_${targetExam.id}`);
+    if (gRec && gRec.value && gRec.value.endDate) return gRec.value.endDate;
+    if (targetExam.examDate && /^\d{4}-\d{2}-\d{2}$/.test(targetExam.examDate)) return targetExam.examDate;
+    if (targetExam.date && /^\d{4}-\d{2}-\d{2}$/.test(targetExam.date)) return targetExam.date;
+    return '';
+}
+
+window.computeTermAttendanceDateRange = async function(exam, allExams, cls) {
+    const slot = _classifyTermSlot(exam);
+    const savedCls = (exam && cls) ? await db.get('settings', `att_range_${cls}_${exam.id}`) : null;
+    const savedGlobal = exam ? await db.get('settings', `att_range_global_${exam.id}`) : null;
+    const sessionStart = (await db.get('settings', 'session_start_date'))?.value || _getSessionStartFallback();
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    const findBySlot = (s) => (allExams || []).find(e => _classifyTermSlot(e) === s);
+    let defaultStart = sessionStart;
+    let ruleLabel = 'Cumulative from session start';
+
+    if (slot === 'first_mid') {
+        defaultStart = sessionStart;
+        ruleLabel = 'Rule: Session start → First Mid Term end';
+    } else if (slot === 'first_term') {
+        defaultStart = sessionStart;
+        ruleLabel = 'Rule: Session start → First Term end';
+    } else if (slot === 'second_mid') {
+        const firstEnd = await _getSavedExamEndDate(findBySlot('first_term'));
+        defaultStart = firstEnd ? _addDaysIso(firstEnd, 1) : sessionStart;
+        ruleLabel = firstEnd
+            ? `Rule: Day after First Term (${firstEnd}) → Second Mid Term end`
+            : 'Rule: Day after First Term end → Second Mid Term end (set First Term end date first)';
+    } else if (slot === 'second_term') {
+        const firstEnd = await _getSavedExamEndDate(findBySlot('first_term'));
+        defaultStart = firstEnd ? _addDaysIso(firstEnd, 1) : sessionStart;
+        ruleLabel = firstEnd
+            ? `Rule: Day after First Term (${firstEnd}) → Second Term end`
+            : 'Rule: Day after First Term end → Second Term end (set First Term end date first)';
+    } else if (slot === 'third_mid') {
+        const secondEnd = await _getSavedExamEndDate(findBySlot('second_term'));
+        defaultStart = secondEnd ? _addDaysIso(secondEnd, 1) : sessionStart;
+        ruleLabel = secondEnd
+            ? `Rule: Day after Second Term (${secondEnd}) → Third Mid Term end`
+            : 'Rule: Day after Second Term end → Third Mid Term end (set Second Term end date first)';
+    } else if (slot === 'final_term') {
+        defaultStart = sessionStart;
+        ruleLabel = 'Rule: Session start → Final Term end';
+    }
+
+    const startDate = savedCls?.value?.startDate || savedGlobal?.value?.startDate || defaultStart;
+    const endDate = savedCls?.value?.endDate || savedGlobal?.value?.endDate || exam?.attEndDate || exam?.examDate || exam?.date || todayIso;
+    return { startDate, endDate, ruleLabel, slot };
+};
+
+window.saveMarksAttDateRange = async function() {
+    const examId = document.getElementById('marks-exam-select')?.value;
+    const cls = document.getElementById('marks-class-select')?.value;
+    const startDate = document.getElementById('marks-att-start-date')?.value || '';
+    const endDate = document.getElementById('marks-att-end-date')?.value || '';
+    if (!examId) return;
+    const payload = { startDate, endDate };
+    await db.put('settings', { key: `att_range_global_${examId}`, value: payload });
+    if (cls) await db.put('settings', { key: `att_range_${cls}_${examId}`, value: payload });
+    const ex = await db.get('exams', examId);
+    if (ex) {
+        ex.attStartDate = startDate;
+        ex.attEndDate = endDate;
+        await db.put('exams', ex);
+    }
+};
+
+window.autoFillAttendanceFromCloud = async function() {
+    const examId = document.getElementById('marks-exam-select')?.value;
+    const cls = document.getElementById('marks-class-select')?.value;
+    const startDate = (document.getElementById('marks-att-start-date')?.value || '').trim();
+    const endDate = (document.getElementById('marks-att-end-date')?.value || '').trim();
+    if (!examId || !cls) return alert('Select Exam and Class first.');
+    if (!startDate || !endDate) return alert('Please set both Start Date and End Date first.');
+    if (endDate < startDate) return alert('End Date cannot be earlier than Start Date.');
+
+    const btn = document.getElementById('btn-autofill-attendance');
+    const origText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Calculating...'; }
+
+    try {
+        await window.ensureEmisAuth();
+        await window.saveMarksAttDateRange();
+
+        const normCls = normalizeClassName(cls);
+        const classEduStudents = (await db.getAll('students')).filter(s => normalizeClassName(s.class) === normCls);
+        if (classEduStudents.length === 0) return alert('No local students found for this class.');
+
+        // Map local students to EMIS cloud student IDs (paginated)
+        const emisStudents = [];
+        for (let from = 0; ; from += 1000) {
+            const { data, error } = await window.supabase.from('students').select('id, name, class, roll').range(from, from + 999);
+            if (error) throw error;
+            if (!data || data.length === 0) break;
+            emisStudents.push(...data);
+            if (data.length < 1000) break;
+        }
+        const classEmisStudents = emisStudents.filter(s => normalizeClassName(s.class) === normCls);
+        const emisIds = classEmisStudents.map(s => String(s.id));
+        if (emisIds.length === 0) return alert('No matching students found in EMIS cloud for this class.');
+
+        // Paginated attendance pull for this class's students in [startDate, endDate]
+        const attRows = [];
+        for (let i = 0; i < emisIds.length; i += 100) {
+            const idChunk = emisIds.slice(i, i + 100);
+            for (let from = 0; ; from += 1000) {
+                const { data, error } = await window.supabase
+                    .from('attendance')
+                    .select('student_id, date, status')
+                    .in('student_id', idChunk)
+                    .gte('date', startDate)
+                    .lte('date', endDate + 'T23:59:59Z')
+                    .range(from, from + 999);
+                if (error) throw error;
+                if (!data || data.length === 0) break;
+                attRows.push(...data);
+                if (data.length < 1000) break;
+            }
+        }
+
+        const distinctDates = new Set();
+        const presentByEmisId = new Map();
+        const seenStudentDate = new Set();
+        for (const r of attRows) {
+            const d = String(r.date || '').split('T')[0];
+            if (!d || d < startDate || d > endDate) continue;
+            distinctDates.add(d);
+            const dedupKey = `${r.student_id}_${d}`;
+            if (seenStudentDate.has(dedupKey)) continue;
+            seenStudentDate.add(dedupKey);
+            const st = String(r.status || '').trim().toUpperCase();
+            if (st === 'P' || st === 'PRESENT' || st === 'L' || st === 'LATE') {
+                const sid = String(r.student_id);
+                presentByEmisId.set(sid, (presentByEmisId.get(sid) || 0) + 1);
+            }
+        }
+
+        const totalWd = distinctDates.size;
+        const wdEl = document.getElementById('marks-working-days');
+        if (wdEl) wdEl.value = totalWd;
+        await db.put('settings', { key: `wd_${cls}_${examId}`, value: totalWd });
+
+        const matchRoll = (r1, r2) => {
+            const a = String(r1 ?? '').trim().replace(/^0+/, '');
+            const b = String(r2 ?? '').trim().replace(/^0+/, '');
+            return a !== '' && b !== '' && a === b;
+        };
+
+        let matched = 0;
+        for (const ls of classEduStudents) {
+            let eStu = classEmisStudents.find(s => matchRoll(s.roll, ls.rollNo));
+            if (!eStu) eStu = classEmisStudents.find(s => String(s.name || '').trim().toLowerCase() === String(ls.name || '').trim().toLowerCase());
+            if (!eStu) continue;
+            const pDays = presentByEmisId.get(String(eStu.id)) || 0;
+            await db.put('attendance', { id: `${ls.id}_${examId}`, studentId: ls.id, examId, presentDays: pDays });
+            const inp = document.getElementById(`att_${ls.id}`);
+            if (inp) inp.value = pDays;
+            matched++;
+        }
+
+        if (window.showToast) window.showToast(`Attendance filled: ${totalWd} working days (${matched} students)`, 'success');
+        else alert(`Attendance auto-filled!\nTotal Working Days: ${totalWd}\nStudents updated: ${matched}\nRange: ${startDate} to ${endDate}\n\nAll values remain editable.`);
+    } catch (err) {
+        console.error('autoFillAttendanceFromCloud error:', err);
+        alert('Failed to auto-fill attendance from EMIS: ' + (err.message || err));
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText || '📅 Auto-Fill from EMIS'; }
+    }
+};
 
 // ========================
 // ADMIT CARDS
@@ -7137,7 +7404,7 @@ window.uploadGPAsToCloud = async function() {
                 const prScore = markEntry.practicalMarks;
                 if ((thScore === '' || thScore == null) && (prScore === '' || prScore == null)) continue;
                 
-                let targetEmisName = window.getCloudSubjectName ? window.getCloudSubjectName(subName) : (typeof normalizeSubjectName === 'function' ? normalizeSubjectName(subName) : subName);
+                let targetEmisName = getCloudSubjectName(subName);
 
                 const isMidTerm = window.isMidTermExam ? window.isMidTermExam(exam) : (exam && exam.type === 'mid-term');
                 if (/^(FINAL_GPA_|META_|ISSUE_DATE_|TERM_ISSUE_DATE_)/i.test(subName)) continue;
