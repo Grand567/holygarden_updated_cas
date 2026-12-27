@@ -3217,8 +3217,9 @@ window.loadParentCASData = async function () {
     let v294 = "<div class=\"card\" style=\"padding:1.5rem; overflow-x:auto;\">";
     let v295 = 0;
     let v296 = 0;
-    if (v285 === "1-3") {
-      v294 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 1-3 Continuous Monitoring</h3>";
+    if (v285 === "1-3" || ["PG", "Nursery", "LKG", "UKG"].includes(v285)) {
+      const isEarlyParent = ["PG", "Nursery", "LKG", "UKG"].includes(v285);
+      v294 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">" + (isEarlyParent ? "Pre-Primary (" + escapeHtml(v285) + ") Continuous Monitoring" : "Class 1-3 Continuous Monitoring (100% CAS)") + "</h3>";
       v294 += "<table style=\"width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem; margin-bottom:1.5rem;\">";
       v294 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Learning Outcome / Indicator</th><th style=\"padding:0.75rem 0.5rem; width:140px; text-align:center;\">Regular Rating</th><th style=\"padding:0.75rem 0.5rem; width:140px; text-align:center;\">Support Rating</th></tr></thead><tbody>";
       v290.forEach(v302 => {
@@ -3226,29 +3227,28 @@ window.loadParentCASData = async function () {
         const v304 = v303 ? v303.phase1_rating : "";
         const v305 = v303 ? v303.phase2_rating : "";
         const v306 = v303 ? v303.remedial_status : "";
+        const p1RemP13 = v303 && v303.phase1_remarks ? "<div style=\"font-size:0.72rem; color:#475569; margin-top:0.2rem;\"><strong>कैफियत:</strong> " + escapeHtml(v303.phase1_remarks) + "</div>" : "";
+        const p2RemP13 = v303 && v303.phase2_remarks ? "<div style=\"font-size:0.72rem; color:#047857; margin-top:0.15rem;\"><strong>सहायता कैफियत:</strong> " + escapeHtml(v303.phase2_remarks) + "</div>" : "";
         const v307 = v304 ? parseInt(v304, 10) : null;
         const v308 = v305 ? parseInt(v305, 10) : null;
-        let v309 = "";
-        if (v308) {
-          v309 = v308;
-        } else if (v307 && v307 >= 3) {
-          v309 = v307;
-        }
-        if (v309) {
-          v295 += parseInt(v309, 10);
+        const v309 = (v308 !== null && !isNaN(v308)) ? v308 : ((v307 !== null && !isNaN(v307)) ? v307 : null);
+        if (v309 !== null) {
+          v295 += v309;
           v296++;
         }
-        v294 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v302.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(v302.description) + "</span>\n                        " + (v306 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--primary);\">" + (v304 || "—") + "</td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--success);\">" + (v305 || "—") + "</td>\n                </tr>";
+        v294 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v302.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(v302.description) + "</span>\n                        " + (v306 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + p1RemP13 + p2RemP13 + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--primary);\">" + (v304 || "—") + "</td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--success);\">" + (v305 || "—") + "</td>\n                </tr>";
       });
       v294 += "</tbody></table>";
     } else {
-      v294 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 4-5 Continuous Evaluation (2083)</h3>";
+      v294 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 4-5 Continuous Evaluation (100% CAS — CDC 2083)</h3>";
       v294 += "<table style=\"width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem; margin-bottom:1.5rem;\">";
       v294 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Learning Outcome / Indicator</th><th style=\"padding:0.75rem 0.5rem; width:140px; text-align:center;\">Regular Evaluation</th><th style=\"padding:0.75rem 0.5rem; width:140px; text-align:center;\">Support Evaluation</th></tr></thead><tbody>";
       v290.forEach(v311 => {
         const v312 = v293.find(v318 => v318.outcome_id === v311.id || (v311.id.startsWith && v311.id.startsWith("fallback-") && v318.outcome_id === v311.id));
         const v313 = v312 ? v312.phase1_rating : "";
         const v314 = v312 ? v312.phase2_rating : "";
+        const p1RemP45 = v312 && v312.phase1_remarks ? "<div style=\"font-size:0.72rem; color:#475569; margin-top:0.2rem;\"><strong>कैफियत:</strong> " + escapeHtml(v312.phase1_remarks) + "</div>" : "";
+        const p2RemP45 = v312 && v312.phase2_remarks ? "<div style=\"font-size:0.72rem; color:#047857; margin-top:0.15rem;\"><strong>सहायता कैफियत:</strong> " + escapeHtml(v312.phase2_remarks) + "</div>" : "";
         const v315 = v313 ? parseInt(v313, 10) : null;
         const v316 = v314 ? parseInt(v314, 10) : null;
         let v317 = v316 || v315;
@@ -3256,15 +3256,15 @@ window.loadParentCASData = async function () {
           v295 += v317;
           v296++;
         }
-        v294 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v311.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(v311.description) + "</span>\n                        " + ((v315 === 1 || v315 === 2) && !v316 ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Additional support pending.</div>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--primary);\">" + (v313 || "—") + "</td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--success);\">" + (v314 || "—") + "</td>\n                </tr>";
+        v294 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v311.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(v311.description) + "</span>\n                        " + ((v315 === 1 || v315 === 2) && !v316 ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Additional support pending.</div>" : "") + p1RemP45 + p2RemP45 + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--primary);\">" + (v313 || "—") + "</td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--success);\">" + (v314 || "—") + "</td>\n                </tr>";
       });
       v294 += "</tbody></table>";
     }
     const v297 = v296 * 4;
     const v298 = v297 > 0 ? (v295 / v297 * 100).toFixed(1) : 0;
     
-    // Inject read-only Student Portfolio (Karyasanchayika) summary card if Class 1-3
-    if (v285 === "1-3") {
+    // Show Student Portfolio (Karyasanchayika) summary card for Pre-Primary, Class 1-3, and Class 4-5
+    if (v285 === "1-3" || v285 === "4-5" || ["PG", "Nursery", "LKG", "UKG"].includes(v285)) {
       const statusBadge = parentInformed 
         ? `<span style="background:#d1fae5; color:#065f46; padding:3px 8px; border-radius:12px; font-size:0.7rem; font-weight:700; display:inline-flex; align-items:center; gap:0.25rem; vertical-align:middle; line-height:1.2;">
              <i data-lucide="check-circle" style="width:12px; height:12px;"></i> Informed
@@ -3291,8 +3291,39 @@ window.loadParentCASData = async function () {
       `;
     }
 
+    // Read-only Project & Practical Work Records (CDC 2083 p.7; graceful skip if table missing)
+    try {
+      const { data: ppRows, error: ppErr } = await v1
+        .from("cas_project_practical_logs")
+        .select("*")
+        .eq("student_id", v280)
+        .eq("subject", v281)
+        .eq("term_id", v287)
+        .order("recorded_date", { ascending: false });
+      if (!ppErr && ppRows && ppRows.length > 0) {
+        v294 += `
+          <div style="margin-top:1rem; padding:1rem; background:#f0fdf4; border-radius:8px; border:1px solid #bbf7d0; margin-bottom:1rem;">
+            <h4 style="margin:0 0 0.6rem 0; color:#166534; font-size:0.85rem; font-weight:800; display:flex; align-items:center; gap:0.4rem;">
+              <i data-lucide="flask-conical" style="width:16px; height:16px;"></i> Project &amp; Practical Work Records (परियोजना तथा प्रयोगात्मक कार्य अभिलेख)
+            </h4>
+            <table style="width:100%; border-collapse:collapse; font-size:0.76rem; background:#fff; border-radius:6px; overflow:hidden; border:1px solid #bbf7d0;">
+              <thead><tr style="background:#dcfce7; color:#166534; text-align:left;"><th style="padding:0.4rem;">Date</th><th style="padding:0.4rem;">Type</th><th style="padding:0.4rem;">Unit</th><th style="padding:0.4rem;">Title &amp; Outcomes</th><th style="padding:0.4rem; text-align:center;">Level</th><th style="padding:0.4rem;">Feedback</th></tr></thead>
+              <tbody>${ppRows.map(r => {
+                const dt = r.recorded_date ? String(r.recorded_date).substring(0, 10) : "-";
+                const outTxt = Array.isArray(r.outcomes_covered) ? r.outcomes_covered.join(", ") : (r.outcomes_covered || "");
+                return `<tr style="border-top:1px solid #e2e8f0;"><td style="padding:0.4rem; white-space:nowrap;">${escapeHtml(dt)}</td><td style="padding:0.4rem; text-transform:capitalize;">${escapeHtml(r.work_type || "-")}</td><td style="padding:0.4rem;">${escapeHtml(r.unit || "-")}</td><td style="padding:0.4rem;"><strong>${escapeHtml(r.title || "")}</strong>${outTxt ? `<div style="font-size:0.68rem; color:#64748b;">Outcomes: ${escapeHtml(outTxt)}</div>` : ""}</td><td style="padding:0.4rem; text-align:center; font-weight:800; color:#15803d;">${escapeHtml(String(r.rating_level || "-"))}</td><td style="padding:0.4rem;">${escapeHtml(r.feedback || "")}</td></tr>`;
+              }).join("")}</tbody>
+            </table>
+          </div>
+        `;
+      }
+    } catch (_ppSkip) {}
+
     let v299 = "";
-    const g = window.getCASGradeFor45 ? window.getCASGradeFor45(v298) : (window.CAS_CONFIG.grading["4-5"] || []).find(v324 => v298 >= v324.min && v298 <= v324.max) || (window.CAS_CONFIG.grading["4-5"] || [])[(window.CAS_CONFIG.grading["4-5"] || []).length - 1] || {};
+    const pctNum = parseFloat(v298) || 0;
+    const g = window.getCASGradeFor45
+      ? window.getCASGradeFor45(pctNum)
+      : (pctNum >= 90 ? { grade: "A+", gpa: "4.0" } : pctNum >= 80 ? { grade: "A", gpa: "3.6" } : pctNum >= 70 ? { grade: "B+", gpa: "3.2" } : pctNum >= 60 ? { grade: "B", gpa: "2.8" } : pctNum >= 50 ? { grade: "C+", gpa: "2.4" } : pctNum >= 40 ? { grade: "C", gpa: "2.0" } : pctNum >= 35 ? { grade: "D", gpa: "1.6" } : { grade: "NG", gpa: "-" });
     v299 = "\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Total Score</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v295 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v297 + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Achievement %</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v298 + "%</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Grade</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + (g.grade || "-") + "</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">GPA</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--primary);\">" + (g.gpa || "-") + "</div>\n                </div>\n            ";
     v294 += "<div style=\"margin-top:1.5rem; padding:1.25rem; background:#f8fafc; border-radius:8px; border:1px solid #e2e8f0;\">\n            <div style=\"display:grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap:1rem; text-align:center; margin-bottom:1rem;\">\n                " + v299 + "\n            </div>\n            <button class=\"btn btn-secondary btn-block\" onclick=\"window.printCASReportCard('" + v280 + "', '" + v287 + "')\" style=\"margin-top:0.75rem; display:flex; align-items:center; justify-content:center; gap:0.5rem;\">\n                <i data-lucide=\"printer\" style=\"width:16px; height:16px;\"></i> Print / Save Report Card\n            </button>\n        </div>";
     v294 += "</div>";
@@ -3607,22 +3638,20 @@ function generateParentAnnualSummary(evals, cls) {
     const isClass45 = cls && (cls.match(/grade\s*[4-5]$/i) || cls.match(/^class\s*[4-5]$/i));
 
     const getGradeInfo = (percentage) => {
-        if (isClass45) {
-            if (percentage >= 90) return { grade: 'A+', gpa: '4.0', desc: 'सर्वोत्तम / Outstanding' };
-            if (percentage >= 80) return { grade: 'A', gpa: '3.6', desc: 'अत्युत्तम / Excellent' };
-            if (percentage >= 70) return { grade: 'B+', gpa: '3.2', desc: 'उत्कृष्ट / Very Good' };
-            if (percentage >= 60) return { grade: 'B', gpa: '2.8', desc: 'उत्तम / Good' };
-            if (percentage >= 50) return { grade: 'C+', gpa: '2.4', desc: 'सन्तोषजनक / Satisfactory' };
-            if (percentage >= 40) return { grade: 'C', gpa: '2.0', desc: 'ग्राह्य / Acceptable' };
-            if (percentage >= 35) return { grade: 'D', gpa: '1.6', desc: 'आधारभूत / Basic' };
-            return { grade: 'NG', gpa: '0.0', desc: 'अवर्गीकृत / Not Graded' };
-        } else {
-            // Official CDC 4-level Scale (४ तह) for Grades PG to 3
-            if (percentage >= 80) return { grade: 'Level 4 (४)', gpa: '4.0', desc: 'उच्च / Advanced' };
-            if (percentage >= 60) return { grade: 'Level 3 (३)', gpa: '3.0', desc: 'प्रवीण / Proficient' };
-            if (percentage >= 40) return { grade: 'Level 2 (२)', gpa: '2.0', desc: 'सामान्य / Basic' };
-            return { grade: 'Level 1 (१)', gpa: '1.0', desc: 'सामान्यभन्दा कम / Below Basic' };
+        const pct = Number(percentage) || 0;
+        if (window.getCASGradeFor45) {
+            const g = window.getCASGradeFor45(pct);
+            return { grade: g.grade, gpa: g.gpa, desc: `${g.description || g.nepali || ''} / ${g.english || ''}`.replace(/^ \/ | \/ $/g, '') };
         }
+        // Unified CDC 2083 8-level A+–NG scale (LetterGrading-2083 Schedule 1) for PG–Class 5
+        if (pct >= 90) return { grade: 'A+', gpa: '4.0', desc: 'सर्वोत्तम / Outstanding' };
+        if (pct >= 80) return { grade: 'A', gpa: '3.6', desc: 'अत्युत्तम / Excellent' };
+        if (pct >= 70) return { grade: 'B+', gpa: '3.2', desc: 'उत्कृष्ट / Very Good' };
+        if (pct >= 60) return { grade: 'B', gpa: '2.8', desc: 'उत्तम / Good' };
+        if (pct >= 50) return { grade: 'C+', gpa: '2.4', desc: 'सन्तोषजनक / Satisfactory' };
+        if (pct >= 40) return { grade: 'C', gpa: '2.0', desc: 'ग्राह्य / Acceptable' };
+        if (pct >= 35) return { grade: 'D', gpa: '1.6', desc: 'आधारभूत / Basic' };
+        return { grade: 'NG', gpa: '-', desc: 'अवर्गीकृत / Not Graded' };
     };
 
     if (Object.keys(summaryBySubject).length === 0) {

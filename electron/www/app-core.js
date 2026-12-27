@@ -5822,7 +5822,16 @@ window.loadTeacherCASData = async function () {
     };
     let v1086 = 0;
     let v1087 = 0;
-    const v1103 = ["Classroom Participation", "Oral Work", "Written Work", "Project/Practical Work", "Observation"];
+    const v1103 = ["Observation", "Classroom Participation", "Oral Work", "Written Work", "Project Work", "Practical Work", "Portfolio / Work Sample", "Self / Peer Assessment", "Checklist / Rating Scale", "Quiz / Short Test"];
+    const DISABILITY_OPTIONS = [
+      { value: "", label: "None" },
+      { value: "low_vision", label: "Low Vision (Large Print/Extra Time)" },
+      { value: "blind", label: "Blind (Braille/Audio)" },
+      { value: "computer_alt", label: "Computer/Software Alternative" },
+      { value: "hearing_impairment", label: "Hearing Impairment" },
+      { value: "physical_disability", label: "Physical Disability" },
+      { value: "intellectual_disability", label: "Intellectual Disability" }
+    ];
     
     // Render Rubric Objectives & Evaluation Legend Header
     v1085 += `
@@ -5849,9 +5858,9 @@ window.loadTeacherCASData = async function () {
 
     if (v1077 === "1-3" || v1077 === "LKG" || v1077 === "Nursery" || v1077 === "UKG" || v1077 === "PG") {
       const isEarlyClass = ["PG", "Nursery", "LKG", "UKG"].includes(v1077);
-      v1085 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">" + (isEarlyClass ? "Class " + v1077 : "Class 1-3") + " Continuous Monitoring</h3>";
+      v1085 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">" + (isEarlyClass ? "Class " + v1077 : "Class 1-3") + " Continuous Monitoring (100% CAS — CDC 2083)</h3>";
       v1085 += "<table style=\"width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem;\">";
-      v1085 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Learning Outcome / Indicator</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">Regular Rating (1 - 4) & Method</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">After Additional Support (3 - 4)</th></tr></thead><tbody>";
+      v1085 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Learning Outcome / Indicator</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">Regular Rating (1 - 4) & Method</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">After Additional Support (1 - 4)</th></tr></thead><tbody>";
       v1081.forEach(v1093 => {
         const v1094 = v1084.find(v1104 => v1104.outcome_id === v1093.id || (v1093.id.startsWith && v1093.id.startsWith("fallback-") && v1104.outcome_id === v1093.id));
         const v1095 = v1094 ? v1094.phase1_rating : "";
@@ -5859,92 +5868,84 @@ window.loadTeacherCASData = async function () {
         const v1097 = v1094 ? v1094.phase2_rating : "";
         const v1098 = v1094 ? v1094.phase2_method : "Oral Work";
         const v1099 = v1094 ? v1094.remedial_status : "";
+        const disOv13 = v1094 ? (v1094.disability_override || "") : "";
+        const p1Rem13 = v1094 ? (v1094.phase1_remarks || "") : "";
+        const p2Rem13 = v1094 ? (v1094.phase2_remarks || "") : "";
         const v1100 = v1095 ? parseInt(v1095, 10) : null;
         const v1101 = v1097 ? parseInt(v1097, 10) : null;
-        let v1102 = "";
-        if (v1101) {
-          v1102 = v1101;
-        } else if (v1100 && v1100 >= 3) {
-          v1102 = v1100;
-        }
-        if (v1102) {
-          v1086 += parseInt(v1102, 10);
+        const v1102 = (v1101 !== null && !isNaN(v1101)) ? v1101 : ((v1100 !== null && !isNaN(v1100)) ? v1100 : null);
+        if (v1102 !== null) {
+          v1086 += v1102;
           v1087++;
         }
+        const p2Warn13 = (v1101 === 1 || v1101 === 2) ? "<div style=\"background:#fee2e2; color:#b91c1c; padding:0.3rem; border-radius:6px; font-size:0.72rem; font-weight:700; margin-top:0.25rem;\">⚠️ उपचारात्मक शिक्षण योजना आवश्यक (Remedial Teaching Plan Required)</div>" : "";
         const objDetails13 = window.getTopicObjectiveDetails ? window.getTopicObjectiveDetails(v1093.indicator_code, v1072, v1073, v1093.description) : { description: v1093.description, rubrics: RUBRIC_LEVEL_TOOLTIPS };
         const cleanDesc13 = String(objDetails13.description || "").replace(/व्रिmया/g, "क्रिया");
-        v1085 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v1093.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(cleanDesc13) + "</span>\n                        " + (v1099 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                            " + [1, 2, 3, 4].map(v1105 => "\n                                <button class=\"btn btn-sm " + (v1100 === v1105 ? "btn-primary" : "btn-ghost") + "\" title=\"" + escapeHtml(objDetails13.rubrics[v1105] || RUBRIC_LEVEL_TOOLTIPS[v1105]) + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1093.id + "', 1, " + v1105 + ", document.getElementById('method-p1-" + v1093.id + "').value)\">" + v1105 + "</button>\n                            ").join("") + "\n                        </div>\n                        <select id=\"method-p1-" + v1093.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1093.id + "', 1, " + (v1100 || "null") + ", this.value)\">\n                            " + v1103.map(v1106 => "<option value=\"" + v1106 + "\" " + (v1096 === v1106 ? "selected" : "") + ">" + v1106 + "</option>").join("") + "\n                        </select>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        " + (v1100 === 1 || v1100 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                                " + [3, 4].map(v1107 => "\n                                    <button class=\"btn btn-sm " + (v1101 === v1107 ? "btn-primary" : "btn-ghost") + "\" title=\"" + escapeHtml(objDetails13.rubrics[v1107] || RUBRIC_LEVEL_TOOLTIPS[v1107]) + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1093.id + "', 2, " + v1107 + ", document.getElementById('method-p2-" + v1093.id + "').value)\">" + v1107 + "</button>\n                                ").join("") + "\n                            </div>\n                            <select id=\"method-p2-" + v1093.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1093.id + "', 2, " + (v1101 || "null") + ", this.value)\">\n                                " + v1103.map(v1108 => "<option value=\"" + v1108 + "\" " + (v1098 === v1108 ? "selected" : "") + ">" + v1108 + "</option>").join("") + "\n                            </select>\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
+        v1085 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v1093.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(cleanDesc13) + "</span>\n                        " + (v1099 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + p2Warn13 + "\n                        <div style=\"margin-top:0.35rem;\"><select class=\"form-input\" style=\"padding:0.15rem 0.3rem; font-size:0.7rem; height:auto; max-width:220px;\" title=\"Disability Accommodation\" onchange=\"window.saveTeacherCASDisability('" + v1071 + "', '" + v1093.id + "', this.value)\">" + DISABILITY_OPTIONS.map(opt => "<option value=\"" + opt.value + "\" " + (disOv13 === opt.value ? "selected" : "") + ">Accommodation: " + opt.label + "</option>").join("") + "</select></div>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                            " + [1, 2, 3, 4].map(v1105 => "\n                                <button class=\"btn btn-sm " + (v1100 === v1105 ? "btn-primary" : "btn-ghost") + "\" title=\"" + escapeHtml(objDetails13.rubrics[v1105] || RUBRIC_LEVEL_TOOLTIPS[v1105]) + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1093.id + "', 1, " + v1105 + ", document.getElementById('method-p1-" + v1093.id + "').value)\">" + v1105 + "</button>\n                            ").join("") + "\n                        </div>\n                        <select id=\"method-p1-" + v1093.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1093.id + "', 1, " + (v1100 || "null") + ", this.value)\">\n                            " + v1103.map(v1106 => "<option value=\"" + v1106 + "\" " + (v1096 === v1106 ? "selected" : "") + ">" + v1106 + "</option>").join("") + "\n                        </select>\n                        <input type=\"text\" id=\"remarks-p1-" + v1093.id + "\" class=\"form-input\" style=\"margin-top:0.25rem; padding:0.2rem 0.35rem; font-size:0.7rem; height:auto;\" placeholder=\"कैफियत / Remarks...\" value=\"" + escapeHtml(p1Rem13) + "\" onblur=\"window.saveTeacherCASRemarks('" + v1071 + "', '" + v1093.id + "', 1, this.value)\">\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        " + (v1100 === 1 || v1100 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                                " + [1, 2, 3, 4].map(v1107 => "\n                                    <button class=\"btn btn-sm " + (v1101 === v1107 ? "btn-primary" : "btn-ghost") + "\" title=\"" + escapeHtml(objDetails13.rubrics[v1107] || RUBRIC_LEVEL_TOOLTIPS[v1107]) + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1093.id + "', 2, " + v1107 + ", document.getElementById('method-p2-" + v1093.id + "').value)\">" + v1107 + "</button>\n                                ").join("") + "\n                            </div>\n                            <select id=\"method-p2-" + v1093.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1093.id + "', 2, " + (v1101 || "null") + ", this.value)\">\n                                " + v1103.map(v1108 => "<option value=\"" + v1108 + "\" " + (v1098 === v1108 ? "selected" : "") + ">" + v1108 + "</option>").join("") + "\n                            </select>\n                            <input type=\"text\" id=\"remarks-p2-" + v1093.id + "\" class=\"form-input\" style=\"margin-top:0.25rem; padding:0.2rem 0.35rem; font-size:0.7rem; height:auto;\" placeholder=\"सहायता कैफियत / Support remarks...\" value=\"" + escapeHtml(p2Rem13) + "\" onblur=\"window.saveTeacherCASRemarks('" + v1071 + "', '" + v1093.id + "', 2, this.value)\">\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
       });
       v1085 += "</tbody></table>";
     } else {
-      v1085 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 4-5 Continuous Evaluation (2083)</h3>";
+      v1085 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 4-5 Continuous Evaluation (100% CAS — CDC 2083)</h3>";
       v1085 += "<table style=\"width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem;\">";
       v1085 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Learning Outcome / Indicator</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">Regular Evaluation (नियमित) & Method</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">Support Evaluation (थप सहायता)</th></tr></thead><tbody>";
       v1081.forEach(v1109 => {
         const v1110 = v1084.find(v1116 => v1116.outcome_id === v1109.id || (v1109.id.startsWith && v1109.id.startsWith("fallback-") && v1116.outcome_id === v1109.id));
         const v1111 = v1110 ? v1110.phase1_rating : "";
+        const v1111m = v1110 ? (v1110.phase1_method || "Observation") : "Observation";
         const v1112 = v1110 ? v1110.phase2_rating : "";
+        const v1112m = v1110 ? (v1110.phase2_method || "Oral Work") : "Oral Work";
+        const disOv45 = v1110 ? (v1110.disability_override || "") : "";
+        const p1Rem45 = v1110 ? (v1110.phase1_remarks || "") : "";
+        const p2Rem45 = v1110 ? (v1110.phase2_remarks || "") : "";
         const v1113 = v1111 ? parseInt(v1111, 10) : null;
         const v1114 = v1112 ? parseInt(v1112, 10) : null;
-        let v1115 = v1114 || v1113;
-        if (v1115) {
+        const v1115 = (v1114 !== null && !isNaN(v1114)) ? v1114 : ((v1113 !== null && !isNaN(v1113)) ? v1113 : null);
+        if (v1115 !== null) {
           v1086 += v1115;
           v1087++;
         }
+        const p2Warn45 = (v1114 === 1 || v1114 === 2) ? "<div style=\"background:#fee2e2; color:#b91c1c; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ उपचारात्मक शिक्षण योजना आवश्यक (Remedial Teaching Plan Required)</div>" : "";
         const objDetails45 = window.getTopicObjectiveDetails ? window.getTopicObjectiveDetails(v1109.indicator_code, v1072, v1073, v1109.description) : { description: v1109.description, rubrics: RUBRIC_LEVEL_TOOLTIPS };
         const cleanDesc45 = String(objDetails45.description || "").replace(/व्रिmया/g, "क्रिया");
-        v1085 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v1109.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(cleanDesc45) + "</span>\n                        " + ((v1113 === 1 || v1113 === 2) && !v1114 ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Corrective teaching required! Log Phase 2 support score.</div>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        <div style=\"display:flex; gap:0.25rem; justify-content:center;\">\n                            " + [1, 2, 3, 4].map(v1117 => "\n                                <button class=\"btn btn-sm " + (v1113 === v1117 ? "btn-primary" : "btn-ghost") + "\" title=\"" + escapeHtml(objDetails45.rubrics[v1117] || RUBRIC_LEVEL_TOOLTIPS[v1117]) + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1109.id + "', 1, " + v1117 + ", 'Regular Assessment')\">" + v1117 + "</button>\n                            ").join("") + "\n                        </div>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        " + (v1113 === 1 || v1113 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; justify-content:center;\">\n                                " + [3, 4].map(v1118 => "\n                                    <button class=\"btn btn-sm " + (v1114 === v1118 ? "btn-primary" : "btn-ghost") + "\" title=\"" + escapeHtml(objDetails45.rubrics[v1118] || RUBRIC_LEVEL_TOOLTIPS[v1118]) + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1109.id + "', 2, " + v1118 + ", 'Remedial Support')\">" + v1118 + "</button>\n                                ").join("") + "\n                            </div>\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
+        v1085 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v1109.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(cleanDesc45) + "</span>\n                        " + ((v1113 === 1 || v1113 === 2) && v1114 === null ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Corrective teaching required! Log Phase 2 support score.</div>" : "") + p2Warn45 + "\n                        <div style=\"margin-top:0.35rem;\"><select class=\"form-input\" style=\"padding:0.15rem 0.3rem; font-size:0.7rem; height:auto; max-width:220px;\" title=\"Disability Accommodation\" onchange=\"window.saveTeacherCASDisability('" + v1071 + "', '" + v1109.id + "', this.value)\">" + DISABILITY_OPTIONS.map(opt => "<option value=\"" + opt.value + "\" " + (disOv45 === opt.value ? "selected" : "") + ">Accommodation: " + opt.label + "</option>").join("") + "</select></div>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        <div style=\"display:flex; gap:0.25rem; justify-content:center; margin-bottom:0.35rem;\">\n                            " + [1, 2, 3, 4].map(v1117 => "\n                                <button class=\"btn btn-sm " + (v1113 === v1117 ? "btn-primary" : "btn-ghost") + "\" title=\"" + escapeHtml(objDetails45.rubrics[v1117] || RUBRIC_LEVEL_TOOLTIPS[v1117]) + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1109.id + "', 1, " + v1117 + ", document.getElementById('method-p1-" + v1109.id + "').value)\">" + v1117 + "</button>\n                            ").join("") + "\n                        </div>\n                        <select id=\"method-p1-" + v1109.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1109.id + "', 1, " + (v1113 || "null") + ", this.value)\">\n                            " + v1103.map(m => "<option value=\"" + m + "\" " + (v1111m === m ? "selected" : "") + ">" + m + "</option>").join("") + "\n                        </select>\n                        <input type=\"text\" id=\"remarks-p1-" + v1109.id + "\" class=\"form-input\" style=\"margin-top:0.25rem; padding:0.2rem 0.35rem; font-size:0.7rem; height:auto;\" placeholder=\"कैफियत / Remarks...\" value=\"" + escapeHtml(p1Rem45) + "\" onblur=\"window.saveTeacherCASRemarks('" + v1071 + "', '" + v1109.id + "', 1, this.value)\">\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        " + (v1113 === 1 || v1113 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; justify-content:center; margin-bottom:0.35rem;\">\n                                " + [1, 2, 3, 4].map(v1118 => "\n                                    <button class=\"btn btn-sm " + (v1114 === v1118 ? "btn-primary" : "btn-ghost") + "\" title=\"" + escapeHtml(objDetails45.rubrics[v1118] || RUBRIC_LEVEL_TOOLTIPS[v1118]) + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1109.id + "', 2, " + v1118 + ", document.getElementById('method-p2-" + v1109.id + "').value)\">" + v1118 + "</button>\n                                ").join("") + "\n                            </div>\n                            <select id=\"method-p2-" + v1109.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.saveTeacherCASRating('" + v1071 + "', '" + v1109.id + "', 2, " + (v1114 || "null") + ", this.value)\">\n                                " + v1103.map(m => "<option value=\"" + m + "\" " + (v1112m === m ? "selected" : "") + ">" + m + "</option>").join("") + "\n                            </select>\n                            <input type=\"text\" id=\"remarks-p2-" + v1109.id + "\" class=\"form-input\" style=\"margin-top:0.25rem; padding:0.2rem 0.35rem; font-size:0.7rem; height:auto;\" placeholder=\"सहायता कैफियत / Support remarks...\" value=\"" + escapeHtml(p2Rem45) + "\" onblur=\"window.saveTeacherCASRemarks('" + v1071 + "', '" + v1109.id + "', 2, this.value)\">\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
       });
       v1085 += "</tbody></table>";
     }
     const v1088 = v1087 * 4;
     const v1089 = v1088 > 0 ? (v1086 / v1088 * 100).toFixed(1) : 0;
+    const pctNum = parseFloat(v1089) || 0;
+    const v1123 = window.getCASGradeFor45
+      ? window.getCASGradeFor45(pctNum)
+      : (pctNum >= 90 ? { grade: "A+", gpa: "4.0", description: "सर्वोत्तम", english: "Outstanding", color: "#16a34a" } : pctNum >= 80 ? { grade: "A", gpa: "3.6", description: "अत्युत्तम", english: "Excellent", color: "#22c55e" } : pctNum >= 70 ? { grade: "B+", gpa: "3.2", description: "उत्कृष्ट", english: "Very Good", color: "#84cc16" } : pctNum >= 60 ? { grade: "B", gpa: "2.8", description: "उत्तम", english: "Good", color: "#eab308" } : pctNum >= 50 ? { grade: "C+", gpa: "2.4", description: "सन्तोषजनक", english: "Satisfactory", color: "#f97316" } : pctNum >= 40 ? { grade: "C", gpa: "2.0", description: "ग्राह्य", english: "Acceptable", color: "#ef4444" } : pctNum >= 35 ? { grade: "D", gpa: "1.6", description: "आधारभूत", english: "Basic", color: "#dc2626" } : { grade: "NG", gpa: "-", description: "अवर्गीकृत", english: "Not Graded", color: "#6b7280" });
     let v1090 = "";
-    if ((v1075 === "Nursery" || v1075 === "LKG" || v1075 === "UKG") && (v1072 === "नेपाली" || v1072 === "English" || v1072 === "Mathematics" || v1072 === "हाम्रो सेरोफेरो")) {
-      let grade = "E";
-      let desc = (v1072 === "English" || v1072 === "Mathematics") ? "Weak" : "ज्यादै कमजोर";
-      let color = "#ef4444";
-      const pct = parseFloat(v1089);
-      if (pct >= 90) { grade = "A*"; desc = (v1072 === "English" || v1072 === "Mathematics") ? "Outstanding" : "उत्कृष्ट (Outstanding)"; color = "#16a34a"; }
-      else if (pct >= 75) { grade = "A"; desc = (v1072 === "English" || v1072 === "Mathematics") ? "Advanced" : "उच्च (Advanced)"; color = "#22c55e"; }
-      else if (pct >= 60) { grade = "B"; desc = (v1072 === "English" || v1072 === "Mathematics") ? "Proficient" : "राम्रो (Proficient)"; color = "#2563eb"; }
-      else if (pct >= 45) { grade = "C"; desc = (v1072 === "English" || v1072 === "Mathematics") ? "Basic" : "सामान्य (Basic)"; color = "#eab308"; }
-      else if (pct >= 30) { grade = "D"; desc = (v1072 === "English" || v1072 === "Mathematics") ? "Below Basic" : "कमजोर (Below Basic)"; color = "#f97316"; }
-      
+    if (["PG", "Nursery", "LKG", "UKG"].includes(v1075)) {
+      const avgLvl = v1087 > 0 ? (v1086 / v1087).toFixed(1) : "—";
+      const roundedLvl = v1087 > 0 ? Math.round(v1086 / v1087) : 0;
+      const preLbl = (window.CAS_CONFIG?.grading?.[v1075]?.[roundedLvl]?.label) || (window.CAS_CONFIG?.grading?.["1-3"]?.[roundedLvl]?.label) || "—";
       v1090 = `
                 <div>
                     <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Total Score</div>
                     <div style="font-size:1.5rem; font-weight:800; color:var(--text-main);">${v1086} <span style="font-size:1rem; color:var(--text-muted); font-weight:500;">/ ${v1088}</span></div>
                 </div>
                 <div>
-                    <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Achievement %</div>
-                    <div style="font-size:1.5rem; font-weight:800; color:var(--text-main);">${v1089}%</div>
+                    <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Level</div>
+                    <div style="font-size:1.25rem; font-weight:800; color:var(--primary);">${avgLvl} (${escapeHtml(preLbl)})</div>
                 </div>
                 <div>
-                    <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Grade</div>
-                    <div style="font-size:1.5rem; font-weight:800; color:${color};">${grade}</div>
+                    <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">2083 Grade</div>
+                    <div style="font-size:1.5rem; font-weight:800; color:${v1123.color || "var(--text-main)"};">${v1123.grade || "-"}</div>
                 </div>
                 <div>
-                    <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Description</div>
-                    <div style="font-size:1rem; font-weight:800; color:var(--text-main);">${desc}</div>
+                    <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">GPA</div>
+                    <div style="font-size:1.5rem; font-weight:800; color:var(--primary);">${v1123.gpa || "-"}</div>
                 </div>
             `;
-    } else if (v1077 === "1-3") {
-      const v1119 = v1087 > 0 ? (v1086 / v1087).toFixed(1) : "—";
-      let v1120 = "—";
-      if (v1087 > 0) {
-        const v1121 = Math.round(v1086 / v1087);
-        v1120 = window.CAS_CONFIG.grading["1-3"][v1121]?.label || "—";
-      }
-      v1090 = "\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Evaluated Indicators</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v1087 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v1081.length + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Average Level</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v1119 + "</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Overall Level</div>\n                    <div style=\"font-size:1.25rem; font-weight:800; color:var(--primary);\">" + v1120 + "</div>\n                </div>\n            ";
     } else {
-      const v1122 = window.CAS_CONFIG.grading["4-5"] || [];
-      const v1123 = v1122.find(v1124 => v1089 >= v1124.min && v1089 <= v1124.max) || v1122[v1122.length - 1] || {};
-      v1090 = "\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Total Score</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v1086 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v1088 + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Achievement %</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v1089 + "%</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Grade</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + (v1123.grade || "-") + "</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">GPA</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--primary);\">" + (v1123.gpa || "-") + "</div>\n                </div>\n            ";
+      v1090 = "\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Total Score</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v1086 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v1088 + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Achievement %</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v1089 + "%</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Grade (2083)</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:" + (v1123.color || "var(--text-main)") + ";\">" + (v1123.grade || "-") + "</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">GPA</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--primary);\">" + (v1123.gpa || "-") + "</div>\n                </div>\n            ";
     }
     
-    // Inject Student Portfolio (Karyasanchayika) input form if Grade 1-3 or Nursery
-    if (v1077 === "1-3" || v1075 === "Nursery" || v1075 === "LKG" || v1075 === "UKG") {
+    // Enable Student Portfolio (Karyasanchayika) input form for Pre-Primary (PG-UKG), Grade 1-3, and Grade 4-5
+    if (v1077 === "1-3" || v1077 === "4-5" || ["PG", "Nursery", "LKG", "UKG"].includes(v1075)) {
       v1085 += `
         <div style="margin-top:1.5rem; padding:1.25rem; background:#eff6ff; border-radius:8px; border:1px solid #bfdbfe; margin-bottom:1rem;">
             <h4 style="margin-top:0; color:#1e40af; font-size:0.85rem; font-weight:800; display:flex; align-items:center; gap:0.4rem; margin-bottom:0.75rem;">
@@ -5980,9 +5981,44 @@ window.loadTeacherCASData = async function () {
       `;
     }
 
+    // Project & Practical Work Records Card (CDC 2083 p.7)
+    v1085 += `
+      <div id="cas-proj-prac-card" style="margin-top:1.25rem; padding:1.25rem; background:#f0fdf4; border-radius:8px; border:1px solid #bbf7d0; margin-bottom:1rem;">
+        <h4 style="margin-top:0; color:#166534; font-size:0.85rem; font-weight:800; display:flex; align-items:center; gap:0.4rem; margin-bottom:0.75rem;">
+          <i data-lucide="flask-conical" style="width:16px; height:16px;"></i> Project &amp; Practical Work Records (परियोजना तथा प्रयोगात्मक कार्य अभिलेख)
+        </h4>
+        <div id="cas-proj-prac-list" style="margin-bottom:0.75rem; font-size:0.78rem; color:#14532d;">Loading records...</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:0.5rem; margin-bottom:0.5rem;">
+          <input type="text" id="cas-pp-unit" class="form-input" style="font-size:0.75rem; padding:0.3rem;" placeholder="Unit / Theme" value="${escapeHtml(v1073)}">
+          <select id="cas-pp-type" class="form-input" style="font-size:0.75rem; padding:0.3rem;">
+            <option value="project">Project (परियोजना)</option>
+            <option value="practical">Practical (प्रयोगात्मक)</option>
+          </select>
+          <select id="cas-pp-rating" class="form-input" style="font-size:0.75rem; padding:0.3rem;">
+            <option value="4">Level 4 (उच्च)</option>
+            <option value="3" selected>Level 3 (प्रवीण)</option>
+            <option value="2">Level 2 (सामान्य)</option>
+            <option value="1">Level 1 (सामान्यभन्दा कम)</option>
+          </select>
+          <input type="date" id="cas-pp-date" class="form-input" style="font-size:0.75rem; padding:0.3rem;" value="${new Date().toISOString().substring(0, 10)}">
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; margin-bottom:0.5rem;">
+          <input type="text" id="cas-pp-outcomes" class="form-input" style="font-size:0.75rem; padding:0.3rem;" placeholder="Outcomes Covered (e.g. MAT-4-1-1, MAT-4-1-2)">
+          <input type="text" id="cas-pp-title" class="form-input" style="font-size:0.75rem; padding:0.3rem;" placeholder="Title / Work Details (शीर्षक/विवरण) *">
+        </div>
+        <textarea id="cas-pp-feedback" class="form-input" style="height:46px; font-size:0.75rem; padding:0.35rem; margin-bottom:0.5rem;" placeholder="Feedback / Suggestions (दिइएको सुझाव)..."></textarea>
+        <button class="btn btn-primary btn-sm btn-block" style="background:#15803d; border-color:#15803d; font-size:0.78rem; font-weight:700;" onclick="window.saveCASProjectPracticalLog('${v1071}', '${escapeHtml(v1072)}', '${escapeHtml(v1076)}', '${escapeHtml(v1077)}')">
+          <i data-lucide="plus-circle" style="width:14px; height:14px;"></i> Add Project / Practical Log
+        </button>
+      </div>
+    `;
+
     v1085 += "<div style=\"margin-top:1.5rem; padding:1.25rem; background:#f8fafc; border-radius:8px; border:1px solid #e2e8f0;\">\n            <div style=\"display:grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap:1rem; text-align:center; margin-bottom:1rem;\">\n                " + v1090 + "\n            </div>\n            <button class=\"btn btn-secondary btn-block\" onclick=\"window.printCASReportCard('" + v1071 + "', '" + v1076 + "')\" style=\"margin-top:0.75rem; display:flex; align-items:center; justify-content:center; gap:0.5rem;\">\n                <i data-lucide=\"printer\" style=\"width:16px; height:16px;\"></i> Print / Save Report Card\n            </button>\n        </div>";
     v1085 += "</div>";
     v1074.innerHTML = helpPanelHTML + v1085;
+    if (window.loadCASProjectPracticalLogs) {
+      window.loadCASProjectPracticalLogs(v1071, v1072, v1076, "cas-proj-prac-list");
+    }
     if (window.lucide) {
       window.lucide.createIcons();
     }
@@ -6106,6 +6142,7 @@ window.saveTeacherCASRating = async function (v1126, v1127, v1128, v1129, v1130)
     if (v1128 === 1) {
       v1132.phase1_rating = parsedRating;
       v1132.phase1_method = v1130;
+      v1132.phase1_date = new Date().toISOString();
       const hasPhase2 = v1133 && v1133.phase2_rating !== null && v1133.phase2_rating !== undefined;
       if (!hasPhase2) {
         v1132.remedial_status = (parsedRating !== null && parsedRating <= 2) ? "Requires Support" : (parsedRating === null ? "Pending" : "Completed");
@@ -6113,7 +6150,7 @@ window.saveTeacherCASRating = async function (v1126, v1127, v1128, v1129, v1130)
     } else {
       v1132.phase2_rating = parsedRating;
       v1132.phase2_method = v1130;
-      v1132.remedial_status = "Completed";
+      v1132.remedial_status = (parsedRating !== null && parsedRating <= 2) ? "Remedial Teaching Plan Required" : "Completed";
       v1132.phase2_date = new Date().toISOString();
     }
     const {
@@ -6132,6 +6169,194 @@ window.saveTeacherCASRating = async function (v1126, v1127, v1128, v1129, v1130)
   } catch (v1135) {
     console.error("Error saving CAS:", v1135);
     toast("Failed to save portfolio rating: " + (v1135.message || v1135));
+  }
+};
+window.saveTeacherCASDisability = async function (studentId, outcomeId, accommodation) {
+  try {
+    const termId = document.getElementById("cas-term")?.value || "First Term";
+    const selectedSub = document.getElementById("cas-subject")?.value || "Continuous Assessment";
+    const selectedCls = document.getElementById("cas-class")?.value || "Grade 1";
+    const selectedTheme = document.getElementById("cas-theme")?.value || "General";
+    const isEarly = ["PG", "Nursery", "LKG", "UKG"].includes(selectedCls);
+    const classLevel = isEarly ? selectedCls : (selectedCls.match(/grade\s*[1-3]$/i) || selectedCls.match(/^class\s*[1-3]$/i) ? "1-3" : "4-5");
+    const safeOutcomeId = window.generateCASUUID ? window.generateCASUUID(outcomeId) : outcomeId;
+    if (window.ensureCASOutcome) {
+      await window.ensureCASOutcome(v1, safeOutcomeId, {
+        subject: selectedSub,
+        class_level: classLevel,
+        theme: selectedTheme,
+        indicator_code: String(outcomeId),
+        description: "CAS Evaluation Indicator " + outcomeId
+      });
+    }
+    const evalUserId = (window.currentUserProfile?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(window.currentUserProfile.id))
+      ? window.currentUserProfile.id
+      : null;
+    const { data: existing } = await v1.from("cas_student_portfolio_log").select("*").eq("student_id", studentId).eq("outcome_id", safeOutcomeId).eq("term_id", termId).maybeSingle();
+    const { error } = await v1.from("cas_student_portfolio_log").upsert({
+      ...(existing || {}),
+      student_id: studentId,
+      outcome_id: safeOutcomeId,
+      term_id: termId,
+      disability_override: accommodation || null,
+      evaluated_by: evalUserId,
+      updated_at: new Date().toISOString()
+    }, {
+      onConflict: "student_id, outcome_id, term_id"
+    });
+    if (error) {
+      console.warn("disability_override save skipped:", error.message || error);
+      toast("Accommodation noted locally (DB column unavailable)");
+      return;
+    }
+    toast("Accommodation updated ✓");
+  } catch (err) {
+    console.warn("saveTeacherCASDisability error:", err);
+    toast("Could not save accommodation: " + (err.message || err));
+  }
+};
+window.saveTeacherCASRemarks = async function (studentId, outcomeId, phase, remarksText) {
+  try {
+    const termId = document.getElementById("cas-term")?.value || "First Term";
+    const selectedSub = document.getElementById("cas-subject")?.value || "Continuous Assessment";
+    const selectedCls = document.getElementById("cas-class")?.value || "Grade 1";
+    const selectedTheme = document.getElementById("cas-theme")?.value || "General";
+    const isEarly = ["PG", "Nursery", "LKG", "UKG"].includes(selectedCls);
+    const classLevel = isEarly ? selectedCls : (selectedCls.match(/grade\s*[1-3]$/i) || selectedCls.match(/^class\s*[1-3]$/i) ? "1-3" : "4-5");
+    const safeOutcomeId = window.generateCASUUID ? window.generateCASUUID(outcomeId) : outcomeId;
+    if (window.ensureCASOutcome) {
+      await window.ensureCASOutcome(v1, safeOutcomeId, {
+        subject: selectedSub,
+        class_level: classLevel,
+        theme: selectedTheme,
+        indicator_code: String(outcomeId),
+        description: "CAS Evaluation Indicator " + outcomeId
+      });
+    }
+    const evalUserId = (window.currentUserProfile?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(window.currentUserProfile.id))
+      ? window.currentUserProfile.id
+      : null;
+    const colName = phase === 2 ? "phase2_remarks" : "phase1_remarks";
+    const cleanText = String(remarksText || "").trim();
+    const { data: existing } = await v1.from("cas_student_portfolio_log").select("*").eq("student_id", studentId).eq("outcome_id", safeOutcomeId).eq("term_id", termId).maybeSingle();
+    if (!cleanText && !(existing && existing[colName])) return;
+    if (existing && (existing[colName] || "") === cleanText) return;
+    const basePayload = {
+      ...(existing || {}),
+      student_id: studentId,
+      outcome_id: safeOutcomeId,
+      term_id: termId,
+      evaluated_by: evalUserId,
+      updated_at: new Date().toISOString()
+    };
+    const { error } = await v1.from("cas_student_portfolio_log").upsert({
+      ...basePayload,
+      [colName]: cleanText || null
+    }, {
+      onConflict: "student_id, outcome_id, term_id"
+    });
+    if (error) {
+      const msg = String(error.message || "").toLowerCase();
+      if (msg.includes("phase1_remarks") || msg.includes("phase2_remarks") || msg.includes("column") || error.code === "PGRST204" || error.code === "42703") {
+        await v1.from("cas_student_portfolio_log").upsert(basePayload, { onConflict: "student_id, outcome_id, term_id" });
+        toast("Run supabase/cas_2083_alignment.sql to enable remarks persistence");
+        return;
+      }
+      throw error;
+    }
+    toast("Remarks saved ✓");
+  } catch (err) {
+    console.warn("saveTeacherCASRemarks error:", err);
+    toast("Could not save remarks: " + (err.message || err));
+  }
+};
+window.loadCASProjectPracticalLogs = async function (studentId, subject, termId, containerId) {
+  const el = document.getElementById(containerId || "cas-proj-prac-list");
+  if (!el) return;
+  try {
+    const { data, error } = await v1
+      .from("cas_project_practical_logs")
+      .select("*")
+      .eq("student_id", studentId)
+      .eq("subject", subject)
+      .eq("term_id", termId)
+      .order("recorded_date", { ascending: false });
+    if (error) {
+      const msg = String(error.message || "").toLowerCase();
+      if (msg.includes("does not exist") || msg.includes("schema cache") || error.code === "42P01" || error.code === "PGRST205") {
+        el.innerHTML = `<div style="padding:0.5rem; background:#fefce8; border:1px solid #fde047; border-radius:6px; color:#854d0e; font-size:0.74rem;">Table <code>cas_project_practical_logs</code> not yet created. Run <code>supabase/cas_2083_alignment.sql</code> to enable saving Project/Practical logs.</div>`;
+        return;
+      }
+      throw error;
+    }
+    const rows = data || [];
+    if (rows.length === 0) {
+      el.innerHTML = `<div style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">No project or practical work logged for this subject/term yet.</div>`;
+      return;
+    }
+    el.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:0.75rem; background:#fff; border-radius:6px; overflow:hidden; border:1px solid #bbf7d0;">
+      <thead><tr style="background:#dcfce7; color:#166534; text-align:left;"><th style="padding:0.35rem 0.45rem;">Date</th><th style="padding:0.35rem 0.45rem;">Type</th><th style="padding:0.35rem 0.45rem;">Unit</th><th style="padding:0.35rem 0.45rem;">Title &amp; Outcomes</th><th style="padding:0.35rem 0.45rem; text-align:center;">Level</th><th style="padding:0.35rem 0.45rem;">Feedback</th></tr></thead>
+      <tbody>${rows.map(r => {
+        const dt = r.recorded_date ? String(r.recorded_date).substring(0, 10) : "-";
+        const outTxt = Array.isArray(r.outcomes_covered) ? r.outcomes_covered.join(", ") : (r.outcomes_covered || "");
+        return `<tr style="border-top:1px solid #e2e8f0;"><td style="padding:0.35rem 0.45rem; white-space:nowrap;">${escapeHtml(dt)}</td><td style="padding:0.35rem 0.45rem; text-transform:capitalize;">${escapeHtml(r.work_type || "-")}</td><td style="padding:0.35rem 0.45rem;">${escapeHtml(r.unit || "-")}</td><td style="padding:0.35rem 0.45rem;"><strong>${escapeHtml(r.title || "")}</strong>${outTxt ? `<div style="font-size:0.68rem; color:#64748b;">Outcomes: ${escapeHtml(outTxt)}</div>` : ""}</td><td style="padding:0.35rem 0.45rem; text-align:center; font-weight:800; color:#15803d;">${escapeHtml(String(r.rating_level || "-"))}</td><td style="padding:0.35rem 0.45rem;">${escapeHtml(r.feedback || "")}</td></tr>`;
+      }).join("")}</tbody></table>`;
+  } catch (err) {
+    console.warn("loadCASProjectPracticalLogs error:", err);
+    el.innerHTML = `<div style="font-size:0.74rem; color:var(--text-muted);">Project/Practical logs unavailable (${escapeHtml(err.message || String(err))}).</div>`;
+  }
+};
+window.saveCASProjectPracticalLog = async function (studentId, subject, termId, classLevel) {
+  try {
+    const unit = document.getElementById("cas-pp-unit")?.value?.trim() || "";
+    const workType = document.getElementById("cas-pp-type")?.value || "project";
+    const ratingLevel = parseInt(document.getElementById("cas-pp-rating")?.value || "3", 10);
+    const dateVal = document.getElementById("cas-pp-date")?.value || new Date().toISOString().substring(0, 10);
+    const outcomesRaw = document.getElementById("cas-pp-outcomes")?.value?.trim() || "";
+    const title = document.getElementById("cas-pp-title")?.value?.trim() || "";
+    const feedback = document.getElementById("cas-pp-feedback")?.value?.trim() || "";
+    if (!title) {
+      toast("Please enter a title/work detail.");
+      return;
+    }
+    const outcomesCovered = outcomesRaw ? outcomesRaw.split(",").map(s => s.trim()).filter(Boolean) : [];
+    const evalUserId = (window.currentUserProfile?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(window.currentUserProfile.id))
+      ? window.currentUserProfile.id
+      : null;
+    const recDate = (() => {
+      const d = new Date(dateVal);
+      return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+    })();
+    const { error } = await v1.from("cas_project_practical_logs").insert({
+      student_id: studentId,
+      term_id: termId,
+      class_level: classLevel,
+      subject: subject,
+      unit: unit || null,
+      work_type: workType,
+      outcomes_covered: outcomesCovered,
+      title: title,
+      rating_level: ratingLevel,
+      feedback: feedback || null,
+      recorded_date: recDate,
+      evaluated_by: evalUserId
+    });
+    if (error) {
+      const msg = String(error.message || "").toLowerCase();
+      if (msg.includes("does not exist") || msg.includes("schema cache") || error.code === "42P01" || error.code === "PGRST205") {
+        toast("Run supabase/cas_2083_alignment.sql to enable Project/Practical logs");
+        return;
+      }
+      throw error;
+    }
+    toast("Project/Practical log saved ✓");
+    const tEl = document.getElementById("cas-pp-title"); if (tEl) tEl.value = "";
+    const oEl = document.getElementById("cas-pp-outcomes"); if (oEl) oEl.value = "";
+    const fEl = document.getElementById("cas-pp-feedback"); if (fEl) fEl.value = "";
+    window.loadCASProjectPracticalLogs(studentId, subject, termId, "cas-proj-prac-list");
+  } catch (err) {
+    console.warn("saveCASProjectPracticalLog error:", err);
+    toast("Could not save log: " + (err.message || err));
   }
 };
 window.switchTeacherCasMode = function(mode) {
@@ -7085,10 +7310,13 @@ window.openStudentCDCBehaviorModal = function (studentId, termId = "First Term")
         
         const rawOutcomeId = "behavioral-aspect-" + i;
         const outcomeId = window.generateCASUUID ? window.generateCASUUID(rawOutcomeId) : rawOutcomeId;
+        const stuClsBeh = String(student?.class || "");
+        const isEarlyBeh = ["PG", "Nursery", "LKG", "UKG"].includes(stuClsBeh);
+        const behClassLevel = isEarlyBeh ? stuClsBeh : (stuClsBeh.match(/grade\s*[1-3]$/i) || stuClsBeh.match(/^class\s*[1-3]$/i) ? "1-3" : "4-5");
         if (window.ensureCASOutcome) {
           await window.ensureCASOutcome(client, outcomeId, {
             subject: "व्यवहारिक तथा सामाजिक कौशल",
-            class_level: "1-3",
+            class_level: behClassLevel,
             theme: "व्यवहार तथा अनुशासन",
             indicator_code: "BEH-" + i,
             description: "Behavioral and Personal Development Aspect " + i
@@ -7200,10 +7428,13 @@ window.openStudentCDCConsultationModal = function (studentId, termId = "First Te
       toast("Saving consultation log...");
       const rawOutcomeId = "parent-consultation-log";
       const outcomeId = window.generateCASUUID ? window.generateCASUUID(rawOutcomeId) : rawOutcomeId;
+      const stuClsCons = String(student?.class || "");
+      const isEarlyCons = ["PG", "Nursery", "LKG", "UKG"].includes(stuClsCons);
+      const consClassLevel = isEarlyCons ? stuClsCons : (stuClsCons.match(/grade\s*[1-3]$/i) || stuClsCons.match(/^class\s*[1-3]$/i) ? "1-3" : "4-5");
       if (window.ensureCASOutcome) {
         await window.ensureCASOutcome(client, outcomeId, {
           subject: "Parent Consultation",
-          class_level: "1-3",
+          class_level: consClassLevel,
           theme: "अभिभावक छलफल",
           indicator_code: "PARENT-CONSULT",
           description: "Parent Consultation and Review Meeting Log"

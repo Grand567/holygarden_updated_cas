@@ -1183,8 +1183,11 @@ async function renderPortfolioEvals(studentId, wrap) {
     const sKey = subjMap[subject] || subject;
     
     let targetClass = cls;
-    if(gradeKey) targetClass = `Class ${gradeKey}`;
-    else if (cls === "PG" || cls.match(/Nursery/i)) targetClass = "LKG";
+    if (gradeKey) targetClass = `Class ${gradeKey}`;
+    else if (/^pg$/i.test(cls) || /playgroup/i.test(cls)) targetClass = "PG";
+    else if (/nursery/i.test(cls)) targetClass = "Nursery";
+    else if (/lkg/i.test(cls)) targetClass = "LKG";
+    else if (/ukg/i.test(cls)) targetClass = "UKG";
 
     if (window.CAS_CONFIG && window.CAS_CONFIG.subjects && window.CAS_CONFIG.subjects[sKey] && window.CAS_CONFIG.subjects[sKey][targetClass]) {
         syllabus = window.CAS_CONFIG.subjects[sKey][targetClass].criteria || [];
@@ -1197,7 +1200,8 @@ async function renderPortfolioEvals(studentId, wrap) {
 
     // Map subject for CAS query
     const casSubjectQuery = (subject === "Math") ? "Mathematics" : subject;
-    const classLevel = isClass45 ? "4-5" : "1-3";
+    const isPrePrimaryCls = ["PG", "Nursery", "LKG", "UKG"].includes(targetClass);
+    const classLevel = isPrePrimaryCls ? targetClass : (isClass45 ? "4-5" : "1-3");
 
     let outcomesData = [];
     try {
@@ -1304,10 +1308,14 @@ async function renderPortfolioSummary(studentId, wrap) {
     const gradeMatch = cls.match(/grade\s*(\d)/i) || cls.match(/class\s*(\d)/i);
     const gradeKey = gradeMatch ? gradeMatch[1] : null;
     let targetClass = cls;
-    if(gradeKey) targetClass = `Class ${gradeKey}`;
-    else if (cls === "PG" || cls.match(/Nursery/i)) targetClass = "LKG";
+    if (gradeKey) targetClass = `Class ${gradeKey}`;
+    else if (/^pg$/i.test(cls) || /playgroup/i.test(cls)) targetClass = "PG";
+    else if (/nursery/i.test(cls)) targetClass = "Nursery";
+    else if (/lkg/i.test(cls)) targetClass = "LKG";
+    else if (/ukg/i.test(cls)) targetClass = "UKG";
     const isClass45 = gradeKey === '4' || gradeKey === '5';
-    const classLevel = isClass45 ? "4-5" : "1-3";
+    const isPrePrimaryCls = ["PG", "Nursery", "LKG", "UKG"].includes(targetClass);
+    const classLevel = isPrePrimaryCls ? targetClass : (isClass45 ? "4-5" : "1-3");
 
     // Map outcome_id -> subject
     const outcomeSubjectMap = {};
@@ -1361,27 +1369,25 @@ async function renderPortfolioSummary(studentId, wrap) {
     });
 
     const getGradeInfo = (percentage) => {
-        if (isClass45) {
-            if (percentage >= 90) return { grade: 'A+', gpa: '4.0', desc: 'सर्वोत्तम / Outstanding' };
-            if (percentage >= 80) return { grade: 'A', gpa: '3.6', desc: 'अत्युत्तम / Excellent' };
-            if (percentage >= 70) return { grade: 'B+', gpa: '3.2', desc: 'उत्कृष्ट / Very Good' };
-            if (percentage >= 60) return { grade: 'B', gpa: '2.8', desc: 'उत्तम / Good' };
-            if (percentage >= 50) return { grade: 'C+', gpa: '2.4', desc: 'सन्तोषजनक / Satisfactory' };
-            if (percentage >= 40) return { grade: 'C', gpa: '2.0', desc: 'ग्राह्य / Acceptable' };
-            if (percentage >= 35) return { grade: 'D', gpa: '1.6', desc: 'आधारभूत / Basic' };
-            return { grade: 'NG', gpa: '0.0', desc: 'अवर्गीकृत / Not Graded' };
-        } else {
-            // Official CDC 4-level Scale (४ तह) for Grades PG to 3
-            if (percentage >= 80) return { grade: 'Level 4 (४)', gpa: '4.0', desc: 'उच्च / Advanced' };
-            if (percentage >= 60) return { grade: 'Level 3 (३)', gpa: '3.0', desc: 'प्रवीण / Proficient' };
-            if (percentage >= 40) return { grade: 'Level 2 (२)', gpa: '2.0', desc: 'सामान्य / Basic' };
-            return { grade: 'Level 1 (१)', gpa: '1.0', desc: 'सामान्यभन्दा कम / Below Basic' };
+        const pct = Number(percentage) || 0;
+        if (window.getCASGradeFor45) {
+            const g = window.getCASGradeFor45(pct);
+            return { grade: g.grade, gpa: g.gpa, desc: `${g.description || ''} / ${g.english || ''}`.replace(/^ \/ | \/ $/g, '') };
         }
+        // Unified CDC 2083 8-level A+–NG scale (LetterGrading-2083 Schedule 1) for all Grades 1-5 & Pre-Primary summary
+        if (pct >= 90) return { grade: 'A+', gpa: '4.0', desc: 'सर्वोत्तम / Outstanding' };
+        if (pct >= 80) return { grade: 'A', gpa: '3.6', desc: 'अत्युत्तम / Excellent' };
+        if (pct >= 70) return { grade: 'B+', gpa: '3.2', desc: 'उत्कृष्ट / Very Good' };
+        if (pct >= 60) return { grade: 'B', gpa: '2.8', desc: 'उत्तम / Good' };
+        if (pct >= 50) return { grade: 'C+', gpa: '2.4', desc: 'सन्तोषजनक / Satisfactory' };
+        if (pct >= 40) return { grade: 'C', gpa: '2.0', desc: 'ग्राह्य / Acceptable' };
+        if (pct >= 35) return { grade: 'D', gpa: '1.6', desc: 'आधारभूत / Basic' };
+        return { grade: 'NG', gpa: '-', desc: 'अवर्गीकृत / Not Graded' };
     };
 
     let html = `<div class="card" style="margin-bottom:1rem;">
         <h3 style="font-size:1.1rem; color:var(--primary); margin-bottom:0.3rem;">Annual Continuous Assessment System (100% CAS)</h3>
-        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:1.5rem;">Calculated based on CDC Nepal Guideline 2083 for ${isClass45 ? 'Grades 4-5 (100% Formative Internal CAS / 8-Point Scale)' : 'Grades PG to 3 (100% Formative CAS / 4-Level Scale)'}. Formal term exams are terminated.</p>
+        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:1.5rem;">Calculated based on CDC Nepal Guideline 2083 for ${isPrePrimaryCls ? 'Pre-Primary (' + targetClass + ', 100% Formative CAS)' : (isClass45 ? 'Grades 4-5 (100% Formative Internal CAS / 8-Point A+–NG Scale)' : 'Grades 1-3 (100% Formative CAS / Unified 8-Point A+–NG Scale)')}. Formal term exams are terminated.</p>
     `;
 
     let feedbackNotes = "";

@@ -5110,7 +5110,7 @@ window.exportTeachers = async function () {
 window.initCASData = function () {
   const v891 = document.getElementById("cas-class");
   if (v891) {
-    const v892 = CLASS_OPTIONS.filter(v893 => v893.match(/grade\s*[1-5]$/i) || v893.match(/^class\s*[1-5]$/i));
+    const v892 = CLASS_OPTIONS.filter(v893 => v893.match(/grade\s*[1-5]$/i) || v893.match(/^class\s*[1-5]$/i) || ["PG", "Nursery", "LKG", "UKG"].includes(v893));
     v891.innerHTML = "<option value=\"\">-- Class --</option>" + v892.map(v894 => "<option value=\"" + escapeHtml(v894) + "\">" + escapeHtml(v894) + "</option>").join("");
   }
 };
@@ -5129,7 +5129,7 @@ window.onCasClassChange = function () {
     }
     return;
   }
-  if (!v895.match(/grade\s*[1-5]$/i) && !v895.match(/^class\s*[1-5]$/i)) {
+  if (!v895.match(/grade\s*[1-5]$/i) && !v895.match(/^class\s*[1-5]$/i) && !["PG", "Nursery", "LKG", "UKG"].includes(v895)) {
     if (v898) {
       v898.style.display = "block";
     }
@@ -5189,7 +5189,8 @@ window.loadCASData = async function () {
     v916.innerHTML = "<div style=\"text-align:center; padding:2rem; color:var(--text-muted); font-size:0.85rem;\">Please select Class, Student, Subject, and Theme to load evaluations.</div>";
     return;
   }
-  const v919 = v917.match(/grade\s*[1-3]$/i) || v917.match(/^class\s*[1-3]$/i) ? "1-3" : "4-5";
+  const isEarlyAdmin = ["PG", "Nursery", "LKG", "UKG"].includes(v917);
+  const v919 = isEarlyAdmin ? v917 : (v917.match(/grade\s*[1-3]$/i) || v917.match(/^class\s*[1-3]$/i) ? "1-3" : "4-5");
   const v920 = window.getCASSubjectConfig(v914, v917);
   if (!v920) {
     return;
@@ -5250,80 +5251,248 @@ window.loadCASData = async function () {
     let v927 = "<div class=\"card\" style=\"padding:1.5rem; overflow-x:auto;\">";
     let v928 = 0;
     let v929 = 0;
-    if (v919 === "1-3") {
-      v927 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 1-3 Continuous Monitoring (No Terminal Written Exams)</h3>";
+    const cdc2083Methods = ["Observation", "Classroom Participation", "Oral Work", "Written Work", "Project Work", "Practical Work", "Portfolio / Work Sample", "Self / Peer Assessment", "Checklist / Rating Scale", "Quiz / Short Test"];
+    if (v919 === "1-3" || isEarlyAdmin) {
+      v927 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">" + (isEarlyAdmin ? "Pre-Primary (" + escapeHtml(v919) + ") Continuous Monitoring" : "Class 1-3 Continuous Monitoring (100% CAS — CDC 2083)") + "</h3>";
       v927 += "<table style=\"width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem;\">";
-      v927 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Learning Outcome / Indicator</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">Regular Rating (1 - 4) & Method</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">After Additional Support (3 - 4)</th></tr></thead><tbody>";
+      v927 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Learning Outcome / Indicator</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">Regular Rating (1 - 4) & Method</th><th style=\"padding:0.75rem 0.5rem; width:220px;\">After Additional Support (1 - 4)</th></tr></thead><tbody>";
       v923.forEach(v935 => {
-        const v936 = v926.find(v946 => v946.outcome_id === v935.id || v935.id.startsWith && v935.id.startsWith("fallback-") && v946.outcome_id === v935.id);
+        const v936 = v926.find(v946 => v946.outcome_id === v935.id || (v935.id.startsWith && v935.id.startsWith("fallback-") && v946.outcome_id === v935.id));
         const v937 = v936 ? v936.phase1_rating : "";
         const v938 = v936 ? v936.phase1_method : "Observation";
         const v939 = v936 ? v936.phase2_rating : "";
         const v940 = v936 ? v936.phase2_method : "Oral Work";
         const v941 = v936 ? v936.remedial_status : "";
+        const p1RemA13 = v936 ? (v936.phase1_remarks || "") : "";
+        const p2RemA13 = v936 ? (v936.phase2_remarks || "") : "";
         const v942 = v937 ? parseInt(v937, 10) : null;
         const v943 = v939 ? parseInt(v939, 10) : null;
-        let v944 = "";
-        let v945 = false;
-        if (v943 !== null) {
-          v944 = v943;
-          v945 = true;
+        if (v943 !== null && !isNaN(v943)) {
           v928 += v943;
           v929++;
-        } else if (v942 !== null) {
-          v944 = v942;
+        } else if (v942 !== null && !isNaN(v942)) {
           v928 += v942;
           v929++;
         }
-        v927 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v935.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(v935.description) + "</span>\n                        " + (v941 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                            " + [1, 2, 3, 4].map(v947 => "\n                                <button class=\"btn btn-sm " + (v942 === v947 ? "btn-primary" : "btn-ghost") + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 1, " + v947 + ", document.getElementById('method-p1-" + v935.id + "').value)\">" + v947 + "</button>\n                            ").join("") + "\n                        </div>\n                        <select id=\"method-p1-" + v935.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 1, " + (v942 || "null") + ", this.value)\">\n                            " + ["Observation", "Classroom Participation", "Project Work", "Practical Work", "Oral Work", "Portfolio / Work Sample", "Peer Assessment"].map(v948 => "<option value=\"" + v948 + "\" " + (v938 === v948 ? "selected" : "") + ">" + v948 + "</option>").join("") + "\n                        </select>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        " + (v942 === 1 || v942 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                                " + [3, 4].map(v949 => "\n                                    <button class=\"btn btn-sm " + (v943 === v949 ? "btn-primary" : "btn-ghost") + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 2, " + v949 + ", document.getElementById('method-p2-" + v935.id + "').value)\">" + v949 + "</button>\n                                ").join("") + "\n                            </div>\n                            <select id=\"method-p2-" + v935.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 2, " + (v943 || "null") + ", this.value)\">\n                                " + ["Observation", "Classroom Participation", "Project Work", "Practical Work", "Oral Work", "Portfolio / Work Sample", "Peer Assessment"].map(v950 => "<option value=\"" + v950 + "\" " + (v940 === v950 ? "selected" : "") + ">" + v950 + "</option>").join("") + "\n                            </select>\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
+        const p2Warn13 = (v943 === 1 || v943 === 2) ? "<div style=\"background:#fee2e2; color:#b91c1c; padding:0.3rem; border-radius:6px; font-size:0.72rem; font-weight:700; margin-top:0.25rem;\">⚠️ उपचारात्मक शिक्षण योजना आवश्यक (Remedial Teaching Plan Required)</div>" : "";
+        v927 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v935.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(v935.description) + "</span>\n                        " + (v941 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + p2Warn13 + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                            " + [1, 2, 3, 4].map(v947 => "\n                                <button class=\"btn btn-sm " + (v942 === v947 ? "btn-primary" : "btn-ghost") + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 1, " + v947 + ", document.getElementById('method-p1-" + v935.id + "').value)\">" + v947 + "</button>\n                            ").join("") + "\n                        </div>\n                        <select id=\"method-p1-" + v935.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 1, " + (v942 || "null") + ", this.value)\">\n                            " + cdc2083Methods.map(v948 => "<option value=\"" + v948 + "\" " + (v938 === v948 ? "selected" : "") + ">" + v948 + "</option>").join("") + "\n                        </select>\n                        <input type=\"text\" id=\"remarks-p1-" + v935.id + "\" class=\"form-input\" style=\"margin-top:0.25rem; padding:0.2rem 0.35rem; font-size:0.7rem; height:auto;\" placeholder=\"कैफियत / Remarks...\" value=\"" + escapeHtml(p1RemA13) + "\" onblur=\"window.saveAdminCASRemarks('" + v913 + "', '" + v935.id + "', 1, this.value)\">\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        " + (v942 === 1 || v942 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; margin-bottom:0.35rem;\">\n                                " + [1, 2, 3, 4].map(v949 => "\n                                    <button class=\"btn btn-sm " + (v943 === v949 ? "btn-primary" : "btn-ghost") + "\" style=\"flex:1; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 2, " + v949 + ", document.getElementById('method-p2-" + v935.id + "').value)\">" + v949 + "</button>\n                                ").join("") + "\n                            </div>\n                            <select id=\"method-p2-" + v935.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v935.id + "', 2, " + (v943 || "null") + ", this.value)\">\n                                " + cdc2083Methods.map(v950 => "<option value=\"" + v950 + "\" " + (v940 === v950 ? "selected" : "") + ">" + v950 + "</option>").join("") + "\n                            </select>\n                            <input type=\"text\" id=\"remarks-p2-" + v935.id + "\" class=\"form-input\" style=\"margin-top:0.25rem; padding:0.2rem 0.35rem; font-size:0.7rem; height:auto;\" placeholder=\"सहायता कैफियत / Support remarks...\" value=\"" + escapeHtml(p2RemA13) + "\" onblur=\"window.saveAdminCASRemarks('" + v913 + "', '" + v935.id + "', 2, this.value)\">\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
       });
       v927 += "</tbody></table>";
     } else {
-      v927 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 4-5 Continuous Assessment (CAS 50% + Written Exam 50%)</h3>";
+      v927 += "<h3 style=\"margin-top:0; color:var(--primary); font-size:1rem; font-weight:800;\">Class 4-5 Continuous Evaluation (100% CAS — CDC 2083)</h3>";
       v927 += "<table style=\"width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem;\">";
-      v927 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Competency / Criteria</th><th style=\"padding:0.75rem 0.5rem; text-align:center; width:140px;\">Achievement Rating (1 - 4)</th><th style=\"padding:0.75rem 0.5rem; text-align:center; width:140px;\">Remedial Rating (3 - 4)</th></tr></thead><tbody>";
+      v927 += "<thead><tr style=\"border-bottom:2px solid var(--border);\"><th style=\"padding:0.75rem 0.5rem;\">Competency / Criteria</th><th style=\"padding:0.75rem 0.5rem; text-align:center; width:210px;\">Achievement Rating (1 - 4) & Method</th><th style=\"padding:0.75rem 0.5rem; text-align:center; width:210px;\">Remedial Rating (1 - 4) & Method</th></tr></thead><tbody>";
       v923.forEach(v951 => {
-        const v952 = v926.find(v958 => v958.outcome_id === v951.id || v951.id.startsWith && v951.id.startsWith("fallback-") && v958.outcome_id === v951.id);
+        const v952 = v926.find(v958 => v958.outcome_id === v951.id || (v951.id.startsWith && v951.id.startsWith("fallback-") && v958.outcome_id === v951.id));
         const v953 = v952 ? v952.phase1_rating : "";
+        const v953m = v952 ? (v952.phase1_method || "Observation") : "Observation";
         const v954 = v952 ? v952.phase2_rating : "";
+        const v954m = v952 ? (v952.phase2_method || "Oral Work") : "Oral Work";
+        const p1RemA45 = v952 ? (v952.phase1_remarks || "") : "";
+        const p2RemA45 = v952 ? (v952.phase2_remarks || "") : "";
         const v955 = v953 ? parseInt(v953, 10) : null;
         const v956 = v954 ? parseInt(v954, 10) : null;
-        let v957 = "";
-        if (v956 !== null) {
-          v957 = v956;
+        if (v956 !== null && !isNaN(v956)) {
           v928 += v956;
           v929++;
-        } else if (v955 !== null) {
-          v957 = v955;
+        } else if (v955 !== null && !isNaN(v955)) {
           v928 += v955;
           v929++;
         }
-        v927 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v951.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(v951.description) + "</span>\n                        " + ((v955 === 1 || v955 === 2) && !v956 ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Corrective teaching required! Log Phase 2 support score.</div>" : "") + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        <div style=\"display:flex; gap:0.25rem; justify-content:center;\">\n                            " + [1, 2, 3, 4].map(v959 => "\n                                <button class=\"btn btn-sm " + (v955 === v959 ? "btn-primary" : "btn-ghost") + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 1, " + v959 + ", 'Regular Assessment')\">" + v959 + "</button>\n                            ").join("") + "\n                        </div>\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        " + (v955 === 1 || v955 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; justify-content:center;\">\n                                " + [3, 4].map(v960 => "\n                                    <button class=\"btn btn-sm " + (v956 === v960 ? "btn-primary" : "btn-ghost") + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 2, " + v960 + ", 'Remedial Support')\">" + v960 + "</button>\n                                ").join("") + "\n                            </div>\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
+        const p2Warn45 = (v956 === 1 || v956 === 2) ? "<div style=\"background:#fee2e2; color:#b91c1c; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ उपचारात्मक शिक्षण योजना आवश्यक (Remedial Teaching Plan Required)</div>" : "";
+        v927 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v951.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500; white-space: pre-line; display: block; line-height: 1.5; margin-top: 0.25rem;\">" + escapeHtml(v951.description) + "</span>\n                        " + ((v955 === 1 || v955 === 2) && v956 === null ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Corrective teaching required! Log Phase 2 support score.</div>" : "") + p2Warn45 + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        <div style=\"display:flex; gap:0.25rem; justify-content:center; margin-bottom:0.35rem;\">\n                            " + [1, 2, 3, 4].map(v959 => "\n                                <button class=\"btn btn-sm " + (v955 === v959 ? "btn-primary" : "btn-ghost") + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 1, " + v959 + ", document.getElementById('method-p1-" + v951.id + "').value)\">" + v959 + "</button>\n                            ").join("") + "\n                        </div>\n                        <select id=\"method-p1-" + v951.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 1, " + (v955 || "null") + ", this.value)\">\n                            " + cdc2083Methods.map(m => "<option value=\"" + m + "\" " + (v953m === m ? "selected" : "") + ">" + m + "</option>").join("") + "\n                        </select>\n                        <input type=\"text\" id=\"remarks-p1-" + v951.id + "\" class=\"form-input\" style=\"margin-top:0.25rem; padding:0.2rem 0.35rem; font-size:0.7rem; height:auto;\" placeholder=\"कैफियत / Remarks...\" value=\"" + escapeHtml(p1RemA45) + "\" onblur=\"window.saveAdminCASRemarks('" + v913 + "', '" + v951.id + "', 1, this.value)\">\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center;\">\n                        " + (v955 === 1 || v955 === 2 ? "\n                            <div style=\"display:flex; gap:0.25rem; justify-content:center; margin-bottom:0.35rem;\">\n                                " + [1, 2, 3, 4].map(v960 => "\n                                    <button class=\"btn btn-sm " + (v956 === v960 ? "btn-primary" : "btn-ghost") + "\" style=\"width:30px; padding:0.25rem; font-weight:700;\" onclick=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 2, " + v960 + ", document.getElementById('method-p2-" + v951.id + "').value)\">" + v960 + "</button>\n                                ").join("") + "\n                            </div>\n                            <select id=\"method-p2-" + v951.id + "\" class=\"form-input\" style=\"padding:0.25rem; font-size:0.75rem; height:auto;\" onchange=\"window.savePortfolioLog('" + v913 + "', '" + v951.id + "', 2, " + (v956 || "null") + ", this.value)\">\n                                " + cdc2083Methods.map(m => "<option value=\"" + m + "\" " + (v954m === m ? "selected" : "") + ">" + m + "</option>").join("") + "\n                            </select>\n                            <input type=\"text\" id=\"remarks-p2-" + v951.id + "\" class=\"form-input\" style=\"margin-top:0.25rem; padding:0.2rem 0.35rem; font-size:0.7rem; height:auto;\" placeholder=\"सहायता कैफियत / Support remarks...\" value=\"" + escapeHtml(p2RemA45) + "\" onblur=\"window.saveAdminCASRemarks('" + v913 + "', '" + v951.id + "', 2, this.value)\">\n                        " : "<span style=\"color:var(--text-muted); font-size:0.8rem; font-style:italic;\">No support needed</span>") + "\n                    </td>\n                </tr>";
       });
       v927 += "</tbody></table>";
     }
-    const v930 = v923.length * 4;
+    const v930 = v929 * 4;
     const v931 = v930 > 0 ? Math.round(v928 / v930 * 100) : 0;
-    let v932 = "";
-    if (v919 === "1-3") {
-      const v961 = v929 > 0 ? (v928 / v929).toFixed(1) : "—";
-      let v962 = "—";
-      if (v929 > 0) {
-        const v963 = Math.round(v928 / v929);
-        v962 = window.CAS_CONFIG.grading["1-3"][v963]?.label || "—";
-      }
-      v932 = "\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Evaluated Indicators</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v929 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v923.length + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Average Level</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v961 + "</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Overall Level</div>\n                    <div style=\"font-size:1.25rem; font-weight:800; color:var(--primary);\">" + v962 + "</div>\n                </div>\n            ";
-    } else {
-      const v964 = window.CAS_CONFIG.grading["4-5"] || [];
-      const v965 = v964.find(v966 => v931 >= v966.min && v931 <= v966.max) || v964[v964.length - 1] || {};
-      v932 = "\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Total Score</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v928 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v930 + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Achievement %</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v931 + "%</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Grade</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + (v965.grade || "-") + "</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">GPA</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--primary);\">" + (v965.gpa || "-") + "</div>\n                </div>\n            ";
-    }
+    const v965 = window.getCASGradeFor45
+      ? window.getCASGradeFor45(v931)
+      : (v931 >= 90 ? { grade: "A+", gpa: "4.0" } : v931 >= 80 ? { grade: "A", gpa: "3.6" } : v931 >= 70 ? { grade: "B+", gpa: "3.2" } : v931 >= 60 ? { grade: "B", gpa: "2.8" } : v931 >= 50 ? { grade: "C+", gpa: "2.4" } : v931 >= 40 ? { grade: "C", gpa: "2.0" } : v931 >= 35 ? { grade: "D", gpa: "1.6" } : { grade: "NG", gpa: "-" });
+    let v932 = "\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Total Score</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v928 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v930 + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Evaluated</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v929 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v923.length + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Achievement %</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v931 + "%</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Grade</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + (v965.grade || "-") + "</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">GPA</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--primary);\">" + (v965.gpa || "-") + "</div>\n                </div>\n            ";
+    // Project & Practical Work Records Card (CDC 2083 p.7)
+    v927 += `
+      <div id="admin-cas-proj-prac-card" style="margin-top:1.25rem; padding:1.25rem; background:#f0fdf4; border-radius:8px; border:1px solid #bbf7d0; margin-bottom:1rem;">
+        <h4 style="margin-top:0; color:#166534; font-size:0.85rem; font-weight:800; display:flex; align-items:center; gap:0.4rem; margin-bottom:0.75rem;">
+          <i data-lucide="flask-conical" style="width:16px; height:16px;"></i> Project &amp; Practical Work Records (परियोजना तथा प्रयोगात्मक कार्य अभिलेख)
+        </h4>
+        <div id="admin-cas-proj-prac-list" style="margin-bottom:0.75rem; font-size:0.78rem; color:#14532d;">Loading records...</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:0.5rem; margin-bottom:0.5rem;">
+          <input type="text" id="admin-cas-pp-unit" class="form-input" style="font-size:0.75rem; padding:0.3rem;" placeholder="Unit / Theme" value="${escapeHtml(v915)}">
+          <select id="admin-cas-pp-type" class="form-input" style="font-size:0.75rem; padding:0.3rem;">
+            <option value="project">Project (परियोजना)</option>
+            <option value="practical">Practical (प्रयोगात्मक)</option>
+          </select>
+          <select id="admin-cas-pp-rating" class="form-input" style="font-size:0.75rem; padding:0.3rem;">
+            <option value="4">Level 4 (उच्च)</option>
+            <option value="3" selected>Level 3 (प्रवीण)</option>
+            <option value="2">Level 2 (सामान्य)</option>
+            <option value="1">Level 1 (सामान्यभन्दा कम)</option>
+          </select>
+          <input type="date" id="admin-cas-pp-date" class="form-input" style="font-size:0.75rem; padding:0.3rem;" value="${new Date().toISOString().substring(0, 10)}">
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; margin-bottom:0.5rem;">
+          <input type="text" id="admin-cas-pp-outcomes" class="form-input" style="font-size:0.75rem; padding:0.3rem;" placeholder="Outcomes Covered (e.g. MAT-4-1-1, MAT-4-1-2)">
+          <input type="text" id="admin-cas-pp-title" class="form-input" style="font-size:0.75rem; padding:0.3rem;" placeholder="Title / Work Details (शीर्षक/विवरण) *">
+        </div>
+        <textarea id="admin-cas-pp-feedback" class="form-input" style="height:46px; font-size:0.75rem; padding:0.35rem; margin-bottom:0.5rem;" placeholder="Feedback / Suggestions (दिइएको सुझाव)..."></textarea>
+        <button class="btn btn-primary btn-sm btn-block" style="background:#15803d; border-color:#15803d; font-size:0.78rem; font-weight:700;" onclick="window.saveAdminCASProjectPracticalLog('${v913}', '${escapeHtml(v914)}', '${escapeHtml(v918)}', '${escapeHtml(v919)}')">
+          <i data-lucide="plus-circle" style="width:14px; height:14px;"></i> Add Project / Practical Log
+        </button>
+      </div>
+    `;
     v927 += "<div style=\"margin-top:1.5rem; padding:1.25rem; background:#f8fafc; border-radius:8px; border:1px solid #e2e8f0;\">\n            <div style=\"display:grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap:1rem; text-align:center; margin-bottom: 1rem;\">\n                " + v932 + "\n            </div>\n            <button class=\"btn btn-secondary btn-block\" onclick=\"window.printCASReportCard('" + v913 + "', '" + v918 + "')\" style=\"margin-top: 0.75rem; display:flex; align-items:center; justify-content:center; gap:0.5rem;\">\n                <i data-lucide=\"printer\" style=\"width:16px; height:16px;\"></i> Print / Save Report Card\n            </button>\n        </div>";
     v927 += "</div>";
     v916.innerHTML = v927;
+    if (window.loadAdminCASProjectPracticalLogs) {
+      window.loadAdminCASProjectPracticalLogs(v913, v914, v918, "admin-cas-proj-prac-list");
+    }
+    if (window.lucide) window.lucide.createIcons();
   } catch (v967) {
     console.error("CAS Load Error:", v967);
     v916.innerHTML = "<div style=\"color:var(--error); padding:2rem; text-align:center;\">Failed to load data: " + v967.message + "</div>";
+  }
+};
+window.saveAdminCASRemarks = async function (studentId, outcomeId, phase, remarksText) {
+  try {
+    const termId = document.getElementById("cas-term")?.value || "First Term";
+    const selectedSub = document.getElementById("cas-subject")?.value || "Continuous Assessment";
+    const selectedCls = document.getElementById("cas-class")?.value || "Grade 1";
+    const selectedTheme = document.getElementById("cas-theme")?.value || "General";
+    const isEarly = ["PG", "Nursery", "LKG", "UKG"].includes(selectedCls);
+    const classLevel = isEarly ? selectedCls : (selectedCls.match(/grade\s*[1-3]$/i) || selectedCls.match(/^class\s*[1-3]$/i) ? "1-3" : "4-5");
+    const safeOutcomeId = window.generateCASUUID ? window.generateCASUUID(outcomeId) : outcomeId;
+    if (window.ensureCASOutcome) {
+      await window.ensureCASOutcome(v1, safeOutcomeId, {
+        subject: selectedSub,
+        class_level: classLevel,
+        theme: selectedTheme,
+        indicator_code: String(outcomeId),
+        description: "CAS Evaluation Indicator " + outcomeId
+      });
+    }
+    const evalUserId = (window.currentUserProfile?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(window.currentUserProfile.id))
+      ? window.currentUserProfile.id
+      : null;
+    const colName = phase === 2 ? "phase2_remarks" : "phase1_remarks";
+    const cleanText = String(remarksText || "").trim();
+    const { data: existing } = await v1.from("cas_student_portfolio_log").select("*").eq("student_id", studentId).eq("outcome_id", safeOutcomeId).eq("term_id", termId).maybeSingle();
+    if (!cleanText && !(existing && existing[colName])) return;
+    if (existing && (existing[colName] || "") === cleanText) return;
+    const basePayload = {
+      ...(existing || {}),
+      student_id: studentId,
+      outcome_id: safeOutcomeId,
+      term_id: termId,
+      evaluated_by: evalUserId,
+      updated_at: new Date().toISOString()
+    };
+    const { error } = await v1.from("cas_student_portfolio_log").upsert({
+      ...basePayload,
+      [colName]: cleanText || null
+    }, { onConflict: "student_id, outcome_id, term_id" });
+    if (error) {
+      const msg = String(error.message || "").toLowerCase();
+      if (msg.includes("phase1_remarks") || msg.includes("phase2_remarks") || msg.includes("column") || error.code === "PGRST204" || error.code === "42703") {
+        await v1.from("cas_student_portfolio_log").upsert(basePayload, { onConflict: "student_id, outcome_id, term_id" });
+        toast("Run supabase/cas_2083_alignment.sql to enable remarks persistence");
+        return;
+      }
+      throw error;
+    }
+    toast("Remarks saved ✓");
+  } catch (err) {
+    console.warn("saveAdminCASRemarks error:", err);
+    toast("Could not save remarks: " + (err.message || err));
+  }
+};
+window.loadAdminCASProjectPracticalLogs = async function (studentId, subject, termId, containerId) {
+  const el = document.getElementById(containerId || "admin-cas-proj-prac-list");
+  if (!el) return;
+  try {
+    const { data, error } = await v1
+      .from("cas_project_practical_logs")
+      .select("*")
+      .eq("student_id", studentId)
+      .eq("subject", subject)
+      .eq("term_id", termId)
+      .order("recorded_date", { ascending: false });
+    if (error) {
+      const msg = String(error.message || "").toLowerCase();
+      if (msg.includes("does not exist") || msg.includes("schema cache") || error.code === "42P01" || error.code === "PGRST205") {
+        el.innerHTML = `<div style="padding:0.5rem; background:#fefce8; border:1px solid #fde047; border-radius:6px; color:#854d0e; font-size:0.74rem;">Table <code>cas_project_practical_logs</code> not yet created. Run <code>supabase/cas_2083_alignment.sql</code> to enable Project/Practical logs.</div>`;
+        return;
+      }
+      throw error;
+    }
+    const rows = data || [];
+    if (rows.length === 0) {
+      el.innerHTML = `<div style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">No project or practical work logged for this subject/term yet.</div>`;
+      return;
+    }
+    el.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:0.75rem; background:#fff; border-radius:6px; overflow:hidden; border:1px solid #bbf7d0;">
+      <thead><tr style="background:#dcfce7; color:#166534; text-align:left;"><th style="padding:0.35rem 0.45rem;">Date</th><th style="padding:0.35rem 0.45rem;">Type</th><th style="padding:0.35rem 0.45rem;">Unit</th><th style="padding:0.35rem 0.45rem;">Title &amp; Outcomes</th><th style="padding:0.35rem 0.45rem; text-align:center;">Level</th><th style="padding:0.35rem 0.45rem;">Feedback</th></tr></thead>
+      <tbody>${rows.map(r => {
+        const dt = r.recorded_date ? String(r.recorded_date).substring(0, 10) : "-";
+        const outTxt = Array.isArray(r.outcomes_covered) ? r.outcomes_covered.join(", ") : (r.outcomes_covered || "");
+        return `<tr style="border-top:1px solid #e2e8f0;"><td style="padding:0.35rem 0.45rem; white-space:nowrap;">${escapeHtml(dt)}</td><td style="padding:0.35rem 0.45rem; text-transform:capitalize;">${escapeHtml(r.work_type || "-")}</td><td style="padding:0.35rem 0.45rem;">${escapeHtml(r.unit || "-")}</td><td style="padding:0.35rem 0.45rem;"><strong>${escapeHtml(r.title || "")}</strong>${outTxt ? `<div style="font-size:0.68rem; color:#64748b;">Outcomes: ${escapeHtml(outTxt)}</div>` : ""}</td><td style="padding:0.35rem 0.45rem; text-align:center; font-weight:800; color:#15803d;">${escapeHtml(String(r.rating_level || "-"))}</td><td style="padding:0.35rem 0.45rem;">${escapeHtml(r.feedback || "")}</td></tr>`;
+      }).join("")}</tbody></table>`;
+  } catch (err) {
+    console.warn("loadAdminCASProjectPracticalLogs error:", err);
+    el.innerHTML = `<div style="font-size:0.74rem; color:var(--text-muted);">Project/Practical logs unavailable (${escapeHtml(err.message || String(err))}).</div>`;
+  }
+};
+window.saveAdminCASProjectPracticalLog = async function (studentId, subject, termId, classLevel) {
+  try {
+    const unit = document.getElementById("admin-cas-pp-unit")?.value?.trim() || "";
+    const workType = document.getElementById("admin-cas-pp-type")?.value || "project";
+    const ratingLevel = parseInt(document.getElementById("admin-cas-pp-rating")?.value || "3", 10);
+    const dateVal = document.getElementById("admin-cas-pp-date")?.value || new Date().toISOString().substring(0, 10);
+    const outcomesRaw = document.getElementById("admin-cas-pp-outcomes")?.value?.trim() || "";
+    const title = document.getElementById("admin-cas-pp-title")?.value?.trim() || "";
+    const feedback = document.getElementById("admin-cas-pp-feedback")?.value?.trim() || "";
+    if (!title) {
+      toast("Please enter a title/work detail.");
+      return;
+    }
+    const outcomesCovered = outcomesRaw ? outcomesRaw.split(",").map(s => s.trim()).filter(Boolean) : [];
+    const evalUserId = (window.currentUserProfile?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(window.currentUserProfile.id))
+      ? window.currentUserProfile.id
+      : null;
+    const recDate = (() => {
+      const d = new Date(dateVal);
+      return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+    })();
+    const { error } = await v1.from("cas_project_practical_logs").insert({
+      student_id: studentId,
+      term_id: termId,
+      class_level: classLevel,
+      subject: subject,
+      unit: unit || null,
+      work_type: workType,
+      outcomes_covered: outcomesCovered,
+      title: title,
+      rating_level: ratingLevel,
+      feedback: feedback || null,
+      recorded_date: recDate,
+      evaluated_by: evalUserId
+    });
+    if (error) {
+      const msg = String(error.message || "").toLowerCase();
+      if (msg.includes("does not exist") || msg.includes("schema cache") || error.code === "42P01" || error.code === "PGRST205") {
+        toast("Run supabase/cas_2083_alignment.sql to enable Project/Practical logs");
+        return;
+      }
+      throw error;
+    }
+    toast("Project/Practical log saved ✓");
+    const tEl = document.getElementById("admin-cas-pp-title"); if (tEl) tEl.value = "";
+    const oEl = document.getElementById("admin-cas-pp-outcomes"); if (oEl) oEl.value = "";
+    const fEl = document.getElementById("admin-cas-pp-feedback"); if (fEl) fEl.value = "";
+    window.loadAdminCASProjectPracticalLogs(studentId, subject, termId, "admin-cas-proj-prac-list");
+  } catch (err) {
+    console.warn("saveAdminCASProjectPracticalLog error:", err);
+    toast("Could not save log: " + (err.message || err));
   }
 };
 window.savePortfolioLog = async function (v968, v969, v970, v971, v972) {
@@ -5361,11 +5530,12 @@ window.savePortfolioLog = async function (v968, v969, v970, v971, v972) {
     if (v970 === 1) {
       v974.phase1_rating = parsedRating;
       v974.phase1_method = v972;
+      v974.phase1_date = new Date().toISOString();
       v974.remedial_status = (parsedRating && parsedRating <= 2) ? "Requires Support" : "Completed";
     } else {
       v974.phase2_rating = parsedRating;
       v974.phase2_method = v972;
-      v974.remedial_status = "Completed";
+      v974.remedial_status = (parsedRating !== null && parsedRating <= 2) ? "Remedial Teaching Plan Required" : "Completed";
       v974.phase2_date = new Date().toISOString();
     }
     const {

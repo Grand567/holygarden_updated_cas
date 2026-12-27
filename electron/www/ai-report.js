@@ -274,7 +274,7 @@ export function aggregateStudentData(student, attendance, marks, hwStatus, casOu
             }
         }
         const pct = fm > 0 ? Math.round((val / fm) * 100) : 0;
-        const grade = pct >= 90 ? "A+" : pct >= 80 ? "A" : pct >= 70 ? "B+" : pct >= 60 ? "B" : pct >= 50 ? "C+" : pct >= 40 ? "C" : pct >= 32 ? "D" : "E";
+        const grade = window.getCASGradeFor45 ? window.getCASGradeFor45(pct).grade : (pct >= 90 ? "A+" : pct >= 80 ? "A" : pct >= 70 ? "B+" : pct >= 60 ? "B" : pct >= 50 ? "C+" : pct >= 40 ? "C" : pct >= 35 ? "D" : "NG");
 
         if (!marksBySubject[sub]) {
             marksBySubject[sub] = [];
@@ -318,11 +318,28 @@ export function aggregateStudentData(student, attendance, marks, hwStatus, casOu
 
     const hwCompletionRate = totalHwAssigned > 0 ? Math.round((totalHwDone / totalHwAssigned) * 100) : 0;
 
-    // CAS Outcomes (supports both cas_student_portfolio_log phase1_rating/phase2_rating and legacy is_completed)
+    // CAS Outcomes (filter out synthetic non-indicator rows before counting)
+    const syntheticCasIds = new Set();
+    if (window.generateCASUUID) {
+        syntheticCasIds.add(window.generateCASUUID("parent-consultation-log"));
+        for (let i = 1; i <= 5; i++) {
+            syntheticCasIds.add(window.generateCASUUID("behavioral-aspect-" + i));
+        }
+    }
+    const isSyntheticCasRow = (c) => {
+        const oid = String(c?.outcome_id || "");
+        if (!oid) return false;
+        if (oid.startsWith("portfolio-metadata-") || oid.startsWith("behavioral-aspect-") || oid === "parent-consultation-log") return true;
+        if (syntheticCasIds.has(oid)) return true;
+        // Also skip metadata rows whose phase1_method stores JSON consultation payload or lacks numeric indicator
+        const method = String(c?.phase1_method || "").trim();
+        if (method.startsWith("{") && method.includes("meetingDate")) return true;
+        return false;
+    };
     const filteredCas = (casOutcomes || []).filter(c =>
-        reportType === "monthly" ? true : (!c.term_id || matchesTerm(c.term_id))
+        !isSyntheticCasRow(c) && (reportType === "monthly" ? true : (!c.term_id || matchesTerm(c.term_id)))
     );
-    const casCompletedCount = filteredCas.filter(c => c.is_completed || (Number(c.phase1_rating) >= 3) || (Number(c.phase2_rating) >= 3)).length;
+    const casCompletedCount = filteredCas.filter(c => c.is_completed || (Number(c.phase2_rating) >= 3) || ((c.phase2_rating === null || c.phase2_rating === undefined || c.phase2_rating === "") && Number(c.phase1_rating) >= 3)).length;
     const casTotalCount = filteredCas.length;
 
     return {
