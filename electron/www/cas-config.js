@@ -19015,6 +19015,10 @@ window.renderCASUnitHelpPanels = function(className, subject, theme, idPrefix) {
     const fmtLvl = (num, nepNum, info) => isNepaliOnlySub
       ? `स्तर ${nepNum} — ${esc(info.label)}:`
       : `Level ${num} — ${esc(info.label)} (${esc(info.english)}):`;
+    const stripDupPrefix = (txt) => String(txt || "")
+      .replace(/^\s*[१२३४1-4]\s*[\(\-–—]?\s*(?:उच्च|दक्ष|प्रवीण|आधारभूतभन्दा\s*कम|आधारभूत|सामान्यभन्दा\s*कम|सामान्य|विकासोन्मुख|प्रारम्भिक)(?:\s*\([^)]+\))?\s*\)?\s*[:\-–—]\s*/i, "")
+      .replace(/^\s*(?:Advanced|Proficient|Basic|Below\s*Basic|Developing|Emerging)\s*(?:\([1-4]\)|[1-4])?\s*[:\-–—]\s*/i, "")
+      .trim();
     html += `
       <div class="card" style="margin-bottom:1rem; background:#f8fafc; border-left:4px solid #10b981; padding:0.9rem 1rem; border-radius:8px;">
         <div style="display:flex; justify-content:space-between; align-items:center; cursor:pointer;" onclick="const el = document.getElementById('${rubricsId}'); if (el) el.style.display = el.style.display === 'none' ? 'grid' : 'none';">
@@ -19025,16 +19029,16 @@ window.renderCASUnitHelpPanels = function(className, subject, theme, idPrefix) {
         </div>
         <div id="${rubricsId}" style="display:grid; gap:0.35rem; font-size:0.75rem; line-height:1.48; margin-top:0.55rem;">
           <div style="background:#f0fdf4; border-left:3px solid #16a34a; padding:0.35rem 0.55rem; border-radius:4px;">
-            <strong style="color:#15803d;">${fmtLvl(4, "४", l4)}</strong> ${esc(unitRubric[4])}
+            <strong style="color:#15803d;">${fmtLvl(4, "४", l4)}</strong> ${esc(stripDupPrefix(unitRubric[4]))}
           </div>
           <div style="background:#eff6ff; border-left:3px solid #2563eb; padding:0.35rem 0.55rem; border-radius:4px;">
-            <strong style="color:#1d4ed8;">${fmtLvl(3, "३", l3)}</strong> ${esc(unitRubric[3])}
+            <strong style="color:#1d4ed8;">${fmtLvl(3, "३", l3)}</strong> ${esc(stripDupPrefix(unitRubric[3]))}
           </div>
           <div style="background:#fefce8; border-left:3px solid #eab308; padding:0.35rem 0.55rem; border-radius:4px;">
-            <strong style="color:#a16207;">${fmtLvl(2, "२", l2)}</strong> ${esc(unitRubric[2])}
+            <strong style="color:#a16207;">${fmtLvl(2, "२", l2)}</strong> ${esc(stripDupPrefix(unitRubric[2]))}
           </div>
           <div style="background:#fef2f2; border-left:3px solid #dc2626; padding:0.35rem 0.55rem; border-radius:4px;">
-            <strong style="color:#b91c1c;">${fmtLvl(1, "१", l1)}</strong> ${esc(unitRubric[1])}
+            <strong style="color:#b91c1c;">${fmtLvl(1, "१", l1)}</strong> ${esc(stripDupPrefix(unitRubric[1]))}
           </div>
         </div>
       </div>
@@ -19111,19 +19115,23 @@ window.getTopicObjectiveDetails = function(code, subject, theme, fallbackDesc, c
       const l3 = window.getCASRatingLevelInfo ? window.getCASRatingLevelInfo(3, unitInfo.normClass) : { label: "प्रवीण", english: "Proficient" };
       const l4 = window.getCASRatingLevelInfo ? window.getCASRatingLevelInfo(4, unitInfo.normClass) : { label: "उच्च", english: "Advanced" };
       const isNepOnly = (subject === "हाम्रो सेरोफेरो" || subject === "नेपाली" || subject === "सामाजिक अध्ययन");
+      const cleanUr = (txt) => String(txt || "")
+        .replace(/^\s*[१२३४1-4]\s*[\(\-–—]?\s*(?:उच्च|दक्ष|प्रवीण|आधारभूतभन्दा\s*कम|आधारभूत|सामान्यभन्दा\s*कम|सामान्य|विकासोन्मुख|प्रारम्भिक)(?:\s*\([^)]+\))?\s*\)?\s*[:\-–—]\s*/i, "")
+        .replace(/^\s*(?:Advanced|Proficient|Basic|Below\s*Basic|Developing|Emerging)\s*(?:\([1-4]\)|[1-4])?\s*[:\-–—]\s*/i, "")
+        .trim();
       return {
         description: cleanedDesc,
         source: "unit",
         rubrics: isNepOnly ? {
-          1: `१ - ${l1.label}: ${ur[1]}`,
-          2: `२ - ${l2.label}: ${ur[2]}`,
-          3: `३ - ${l3.label}: ${ur[3]}`,
-          4: `४ - ${l4.label}: ${ur[4]}`
+          1: `१ - ${l1.label}: ${cleanUr(ur[1])}`,
+          2: `२ - ${l2.label}: ${cleanUr(ur[2])}`,
+          3: `३ - ${l3.label}: ${cleanUr(ur[3])}`,
+          4: `४ - ${l4.label}: ${cleanUr(ur[4])}`
         } : {
-          1: `1 - ${l1.english} (${l1.label}): ${ur[1]}`,
-          2: `2 - ${l2.english} (${l2.label}): ${ur[2]}`,
-          3: `3 - ${l3.english} (${l3.label}): ${ur[3]}`,
-          4: `4 - ${l4.english} (${l4.label}): ${ur[4]}`
+          1: `1 - ${l1.english} (${l1.label}): ${cleanUr(ur[1])}`,
+          2: `2 - ${l2.english} (${l2.label}): ${cleanUr(ur[2])}`,
+          3: `3 - ${l3.english} (${l3.label}): ${cleanUr(ur[3])}`,
+          4: `4 - ${l4.english} (${l4.label}): ${cleanUr(ur[4])}`
         }
       };
     }

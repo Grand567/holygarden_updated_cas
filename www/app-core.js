@@ -5985,10 +5985,10 @@ window.loadTeacherCASData = async function () {
             <option value="practical">Practical (प्रयोगात्मक)</option>
           </select>
           <select id="cas-pp-rating" class="form-input" style="font-size:0.75rem; padding:0.3rem;">
-            <option value="4">Level 4 (उच्च)</option>
-            <option value="3" selected>Level 3 (प्रवीण)</option>
-            <option value="2">Level 2 (सामान्य)</option>
-            <option value="1">Level 1 (सामान्यभन्दा कम)</option>
+            <option value="4">Level 4 (${escapeHtml(lvl4.label)})</option>
+            <option value="3" selected>Level 3 (${escapeHtml(lvl3.label)})</option>
+            <option value="2">Level 2 (${escapeHtml(lvl2.label)})</option>
+            <option value="1">Level 1 (${escapeHtml(lvl1.label)})</option>
           </select>
           <input type="date" id="cas-pp-date" class="form-input" style="font-size:0.75rem; padding:0.3rem;" value="${new Date().toISOString().substring(0, 10)}">
         </div>

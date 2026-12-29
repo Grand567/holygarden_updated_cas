@@ -5356,6 +5356,10 @@ window.loadCASData = async function () {
       : (v931 >= 90 ? { grade: "A+", gpa: "4.0" } : v931 >= 80 ? { grade: "A", gpa: "3.6" } : v931 >= 70 ? { grade: "B+", gpa: "3.2" } : v931 >= 60 ? { grade: "B", gpa: "2.8" } : v931 >= 50 ? { grade: "C+", gpa: "2.4" } : v931 >= 40 ? { grade: "C", gpa: "2.0" } : v931 >= 35 ? { grade: "D", gpa: "1.6" } : { grade: "NG", gpa: "-" });
     let v932 = "\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Total Score</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v928 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v930 + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Evaluated</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v929 + " <span style=\"font-size:1rem; color:var(--text-muted); font-weight:500;\">/ " + v923.length + "</span></div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Achievement %</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + v931 + "%</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">Grade</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--text-main);\">" + (v965.grade || "-") + "</div>\n                </div>\n                <div>\n                    <div style=\"font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;\">GPA</div>\n                    <div style=\"font-size:1.5rem; font-weight:800; color:var(--primary);\">" + (v965.gpa || "-") + "</div>\n                </div>\n            ";
     // Project & Practical Work Records Card (CDC 2083 p.7)
+    const aLvl4 = window.getCASRatingLevelInfo ? window.getCASRatingLevelInfo(4, normAdminClsKey) : { label: "उच्च" };
+    const aLvl3 = window.getCASRatingLevelInfo ? window.getCASRatingLevelInfo(3, normAdminClsKey) : { label: "प्रवीण" };
+    const aLvl2 = window.getCASRatingLevelInfo ? window.getCASRatingLevelInfo(2, normAdminClsKey) : { label: "सामान्य" };
+    const aLvl1 = window.getCASRatingLevelInfo ? window.getCASRatingLevelInfo(1, normAdminClsKey) : { label: "सामान्यभन्दा कम" };
     v927 += `
       <div id="admin-cas-proj-prac-card" style="margin-top:1.25rem; padding:1.25rem; background:#f0fdf4; border-radius:8px; border:1px solid #bbf7d0; margin-bottom:1rem;">
         <h4 style="margin-top:0; color:#166534; font-size:0.85rem; font-weight:800; display:flex; align-items:center; gap:0.4rem; margin-bottom:0.75rem;">
@@ -5369,10 +5373,10 @@ window.loadCASData = async function () {
             <option value="practical">Practical (प्रयोगात्मक)</option>
           </select>
           <select id="admin-cas-pp-rating" class="form-input" style="font-size:0.75rem; padding:0.3rem;">
-            <option value="4">Level 4 (उच्च)</option>
-            <option value="3" selected>Level 3 (प्रवीण)</option>
-            <option value="2">Level 2 (सामान्य)</option>
-            <option value="1">Level 1 (सामान्यभन्दा कम)</option>
+            <option value="4">Level 4 (${escapeHtml(aLvl4.label)})</option>
+            <option value="3" selected>Level 3 (${escapeHtml(aLvl3.label)})</option>
+            <option value="2">Level 2 (${escapeHtml(aLvl2.label)})</option>
+            <option value="1">Level 1 (${escapeHtml(aLvl1.label)})</option>
           </select>
           <input type="date" id="admin-cas-pp-date" class="form-input" style="font-size:0.75rem; padding:0.3rem;" value="${new Date().toISOString().substring(0, 10)}">
         </div>
