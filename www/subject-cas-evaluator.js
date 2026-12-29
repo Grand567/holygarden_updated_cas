@@ -315,7 +315,7 @@
 
     const schema = window.CDC_SUBJECT_SCHEMAS[schemaKey];
     const levelKey = is6to8 ? "6-8" : "9-10";
-    const levelConfig = schema[levelKey];
+    const levelConfig = schema ? schema[levelKey] : null;
     console.log("CDC SCHEMA RESOLVED:", { subjectName, schemaKey, levelKey, levelConfig });
 
     if (!levelConfig) {
@@ -930,21 +930,50 @@
 
     try {
       const supabaseClientSave = window.supabaseClient || window.supabaseInstance || window.supabase;
-      // 1. Save into student_practical_marks safely with proper integer type casting
+      const normSub = window.normalizeSubjectName ? window.normalizeSubjectName(subjectName) : subjectName;
+      const clsNormSub = window.normalizeSubjectName && ctx.student?.class ? window.normalizeSubjectName(subjectName, ctx.student.class) : normSub;
+      const cloudSub = window.getCloudSubjectName ? window.getCloudSubjectName(subjectName) : normSub;
+      let matchedSubName = subjectName;
+
+      // 1. Save into student_practical_marks safely with robust subject_id resolution
       if (supabaseClientSave) {
-        let subObj = (window.state?.subjectsDb || window.subjectsDb || []).find(s => s.name === subjectName || String(s.id) === String(subjectName));
+        let allSubs = window.state?.subjectsDb || window.subjectsDb || [];
+        if (!allSubs.length) {
+          try {
+            const { data: sAll } = await supabaseClientSave.from('subjects').select('id, name');
+            if (sAll && sAll.length) {
+              allSubs = sAll;
+              if (window.state) window.state.subjectsDb = sAll;
+              window.subjectsDb = sAll;
+            }
+          } catch(eSubAll) {}
+        }
+
+        const findSubMatch = (list) => (list || []).find(s => {
+          if (!s) return false;
+          if (s.name === subjectName || String(s.id) === String(subjectName)) return true;
+          const sLow = String(s.name || '').trim().toLowerCase();
+          if (sLow === String(subjectName).trim().toLowerCase() || sLow === String(normSub).trim().toLowerCase() || sLow === String(cloudSub).trim().toLowerCase()) return true;
+          const sNorm = window.normalizeSubjectName ? window.normalizeSubjectName(s.name, ctx.student?.class || '') : s.name;
+          if (String(sNorm).trim().toLowerCase() === String(clsNormSub).trim().toLowerCase()) return true;
+          if (window.isCDCSubjectMatch && window.isCDCSubjectMatch(s.name, subjectName)) return true;
+          return false;
+        });
+
+        let subObj = findSubMatch(allSubs);
         let finalSubId = subObj ? subObj.id : subjectName;
+        if (subObj && subObj.name) matchedSubName = subObj.name;
         
         if (!subObj) {
           try {
-            const { data: sData } = await supabaseClientSave.from('subjects').select('id, name').ilike('name', subjectName).maybeSingle();
+            const { data: sData } = await supabaseClientSave.from('subjects').select('id, name').ilike('name', cloudSub).maybeSingle();
             if (sData && sData.id) {
               finalSubId = sData.id;
+              matchedSubName = sData.name || matchedSubName;
             }
           } catch(eSub) {}
         }
         const numericStudentId = studentId;
-        const cloudSub = window.getCloudSubjectName ? window.getCloudSubjectName(subjectName) : (window.normalizeSubjectName ? window.normalizeSubjectName(subjectName) : subjectName);
 
         const payloadPr = {
           student_id: numericStudentId,
@@ -1010,8 +1039,7 @@
         if (marksUpsertErr) throw marksUpsertErr;
       }
 
-      // 3. Update local state
-      const normSub = window.normalizeSubjectName ? window.normalizeSubjectName(subjectName) : subjectName;
+      // 3. Update local state under all subject aliases so practicalmarks view displays immediately
       if (!window.state) window.state = {};
       if (!window.state.practicalMarks) window.state.practicalMarks = {};
       if (!window.state.practicalMarks[term]) window.state.practicalMarks[term] = {};
@@ -1020,7 +1048,7 @@
       const sKeyNum = Number(studentId);
 
       [sKeyStr, sKeyNum].forEach(sk => {
-        if (!sk && sk !== 0) return;
+        if ((!sk && sk !== 0) || (typeof sk === 'number' && isNaN(sk))) return;
         if (!window.state.practicalMarks[term][sk]) window.state.practicalMarks[term][sk] = {};
         const entry = {
           total_practical_score: totalScore,
@@ -1028,26 +1056,45 @@
           isRubric: true
         };
         window.state.practicalMarks[term][sk][normSub] = entry;
+        window.state.practicalMarks[term][sk][clsNormSub] = entry;
+        window.state.practicalMarks[term][sk][cloudSub] = entry;
         window.state.practicalMarks[term][sk][subjectName] = entry;
+        if (matchedSubName) window.state.practicalMarks[term][sk][matchedSubName] = entry;
       });
 
       try {
         localStorage.setItem("cache_practical_marks", JSON.stringify(window.state.practicalMarks));
       } catch(_) {}
 
+      const refreshPracticalUI = () => {
+        if (typeof window.renderView === 'function') {
+          window.renderView(studentId);
+        } else if (window.state?.currentView === 'practicalmarks' && window.views?.practicalmarks) {
+          const mainEl = document.getElementById('main-content');
+          if (mainEl) {
+            const prevY = window.scrollY || 0;
+            const prevTop = mainEl.scrollTop || 0;
+            mainEl.innerHTML = window.views.practicalmarks();
+            if (window.lucide) window.lucide.createIcons();
+            mainEl.scrollTop = prevTop;
+            window.scrollTo(0, prevY);
+          }
+        }
+      };
+
       window.closeModal();
       if (window.toast) window.toast("✓ Practical assessment saved successfully!");
+
+      // Immediately show saved practical mark on screen
+      refreshPracticalUI();
+
       if (typeof window.loadPracticalMarksFromDb === 'function') {
         try { await window.loadPracticalMarksFromDb(term); } catch(_) {}
-      }
-      
-      if (typeof window.renderView === 'function') {
-        window.renderView();
       }
       if (typeof window.loadEduScoreSync === 'function') {
         try { window.loadEduScoreSync(); } catch(_) {}
       }
-      if (typeof window.renderView === 'function') window.renderView();
+      refreshPracticalUI();
     } catch (err) {
       console.error("Save assessment error:", err);
       if (window.toast) window.toast("Failed to save assessment!");

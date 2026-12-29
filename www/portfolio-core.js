@@ -1248,17 +1248,23 @@ async function renderPortfolioEvals(studentId, wrap) {
         const isRemedialNeeded = (ev.phase1_rating === 1 || ev.phase1_rating === 2);
         
         const getRatingText = (val) => {
+            if (!val) return "Not Rated";
+            if (window.getCASRatingLevelInfo) {
+                const info = window.getCASRatingLevelInfo(val, window.PORTFOLIO_STATE?.currentClass || (isClass45 ? "Class 4" : "Class 1"));
+                return `${val} - ${info.english} (${info.label})`;
+            }
             if(val === 4) return "4 - Advanced";
             if(val === 3) return "3 - Proficient";
             if(val === 2) return "2 - Basic";
             if(val === 1) return "1 - Below Basic";
             return "Not Rated";
         };
+        const cleanOutcomeDesc = window.sanitizeNepaliText ? window.sanitizeNepaliText(outcome.desc) : outcome.desc;
         
         return `
         <div class="card" style="margin-bottom:1rem; padding:1rem; border-left:4px solid ${getRatingColor(ev.phase1_rating)}; opacity:0.95;">
             <div style="font-size:0.85rem; font-weight:600; color:var(--text-main); margin-bottom:0.75rem;">
-                ${idx+1}. ${outcome.desc}
+                ${idx+1}. ${cleanOutcomeDesc}
                 <div style="font-size:0.7rem; color:var(--text-muted); font-weight:normal; margin-top:0.2rem;">
                     Code: ${outcome.code} ${outcome.theme ? `| Theme: ${outcome.theme}` : ''}
                 </div>
@@ -1385,9 +1391,18 @@ async function renderPortfolioSummary(studentId, wrap) {
         return { grade: 'NG', gpa: '-', desc: 'अवर्गीकृत / Not Graded' };
     };
 
+    const continuityNote = isPrePrimaryCls
+        ? "पूर्व–प्राथमिक कार्यसञ्चयिका (ECD २०७७): बालबालिकाको समग्र विकास अभिलेख कक्षा १ मा भर्ना हुँदा हस्तान्तरण गर्नुपर्छ।"
+        : (isClass45
+            ? "कक्षा ४–५ निरन्तर कार्यसञ्चयिका (CDC २०८३, पृ. १४): कक्षा ४ मा तयार गरिएको कार्यसञ्चयिका कक्षा ५ सम्म निरन्तर राखी शिक्षक परिवर्तन भएमा अभिलेख हस्तान्तरण गर्नुपर्छ।"
+            : "कक्षा १–३ निरन्तर कार्यसञ्चयिका (CDC २०७६, पृ. ९): कक्षा १ मा तयार गरिएको कार्यसञ्चयिका फाइल कक्षा ३ सम्म निरन्तर राखी शिक्षक परिवर्तन भएमा अभिलेख हस्तान्तरण गर्नुपर्छ।");
+
     let html = `<div class="card" style="margin-bottom:1rem;">
         <h3 style="font-size:1.1rem; color:var(--primary); margin-bottom:0.3rem;">Annual Continuous Assessment System (100% CAS)</h3>
-        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:1.5rem;">Calculated based on CDC Nepal Guideline 2083 for ${isPrePrimaryCls ? 'Pre-Primary (' + targetClass + ', 100% Formative CAS)' : (isClass45 ? 'Grades 4-5 (100% Formative Internal CAS / 8-Point A+–NG Scale)' : 'Grades 1-3 (100% Formative CAS / Unified 8-Point A+–NG Scale)')}. Formal term exams are terminated.</p>
+        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:0.65rem;">Calculated based on CDC Nepal Guideline 2083 for ${isPrePrimaryCls ? 'Pre-Primary (' + targetClass + ', 100% Formative CAS)' : (isClass45 ? 'Grades 4-5 (100% Formative Internal CAS / 8-Point A+–NG Scale)' : 'Grades 1-3 (100% Formative CAS / Unified 8-Point A+–NG Scale)')}. Formal term exams are terminated.</p>
+        <div style="font-size:0.76rem; color:#1e40af; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:0.55rem 0.75rem; margin-bottom:1.25rem;">
+            📁 <strong>Portfolio Continuity &amp; Handover:</strong> ${continuityNote}
+        </div>
     `;
 
     let feedbackNotes = "";
@@ -2214,7 +2229,7 @@ Return ONLY valid JSON. No markdown code fences. No explanatory text. Start with
                     objCode
                 ),
                 makeFallback(
-                    `${theme} — मॉडल/नमुना निर्माण`,
+                    `${theme} — मोडेल/नमुना निर्माण`,
                     `${theme} Model Making`,
                     ['कागज', 'काँचो सामग्री', 'गोन्द', 'कैंची'],
                     `${theme} सम्बन्धित एउटा वास्तविक वस्तु देखाउनुहोस् र "यो कसरी बनाउने होला?" सोध्नुहोस्।`,

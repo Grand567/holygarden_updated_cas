@@ -936,32 +936,43 @@ const views = Object.assign(window.views, {
     const v190 = v180.practicalMarks || {};
     const v191 = v180.selectedPracticalTerm || "First Term";
     return "<div class=\"view\">\n      <div class=\"section-header\">\n        <div><h2>Practical Marks</h2><p>CDC internal assessment — out of " + v186 + " per subject</p></div>\n      </div>\n      <div style=\"display:flex;gap:0.5rem;margin-bottom:1rem;\">\n        <select class=\"form-input\" style=\"flex:1;padding:0.65rem 0.9rem;\" onchange=\"window.changePracticalClass(this.value)\">\n          " + v188.map(v200 => "<option value=\"" + v200 + "\" " + (v200 === v180.selectedPracticalClass ? "selected" : "") + ">" + v200 + "</option>").join("") + "\n        </select>\n        <select class=\"form-input\" style=\"flex:1;padding:0.65rem 0.9rem;\" onchange=\"window.changePracticalTerm(this.value)\">\n          " + window.TERMS.filter(v201 => !v201.toLowerCase().includes("mid")).map(v202 => "<option value=\"" + v202 + "\" " + (v202 === v191 ? "selected" : "") + ">" + v202 + "</option>").join("") + "\n        </select>\n      </div>\n      <div id=\"practical-marks-status\" style=\"display:none;font-size:0.75rem;color:var(--primary);font-weight:600;text-align:center;padding:0.4rem;background:var(--primary-light);border-radius:8px;margin-bottom:0.75rem;\">Saving...</div>\n      " + (v189.length === 0 ? "<div class=\"empty-state\"><p>No students found for this class.</p></div>" : v189.map(v203 => {
-      const v204 = v190[v191] && v190[v191][v203.id] ? v190[v191][v203.id] : {};
+      const v204 = (v190[v191] && (v190[v191][v203.id] || v190[v191][String(v203.id)])) ? (v190[v191][v203.id] || v190[v191][String(v203.id)]) : {};
       const normalizedPrMarks = {};
-      if (window.normalizeSubjectName) {
-          Object.entries(v204).forEach(([k, v]) => {
+      Object.entries(v204).forEach(([k, v]) => {
+          normalizedPrMarks[k] = v;
+          if (window.normalizeSubjectName) {
               normalizedPrMarks[window.normalizeSubjectName(k)] = v;
-          });
-      } else {
-          Object.assign(normalizedPrMarks, v204);
-      }
+              normalizedPrMarks[window.normalizeSubjectName(k, v180.selectedPracticalClass)] = v;
+          }
+      });
+      const resolvePrRec = (subLabel) => {
+          const nCls = window.normalizeSubjectName ? window.normalizeSubjectName(subLabel, v180.selectedPracticalClass) : subLabel;
+          const nGen = window.normalizeSubjectName ? window.normalizeSubjectName(subLabel) : subLabel;
+          if (normalizedPrMarks[nCls] && normalizedPrMarks[nCls].total_practical_score !== undefined) return normalizedPrMarks[nCls];
+          if (normalizedPrMarks[nGen] && normalizedPrMarks[nGen].total_practical_score !== undefined) return normalizedPrMarks[nGen];
+          if (normalizedPrMarks[subLabel] && normalizedPrMarks[subLabel].total_practical_score !== undefined) return normalizedPrMarks[subLabel];
+          if (window.isCDCSubjectMatch) {
+              const fk = Object.keys(v204).find(k => window.isCDCSubjectMatch(k, subLabel) && v204[k]?.total_practical_score !== undefined);
+              if (fk) return v204[fk];
+          }
+          return {};
+      };
       
       const v205 = v187.reduce((v208, v209) => {
-          const nK = window.normalizeSubjectName ? window.normalizeSubjectName(v209) : v209;
-          return v208 + (normalizedPrMarks[nK] && normalizedPrMarks[nK].total_practical_score !== undefined ? parseFloat(normalizedPrMarks[nK].total_practical_score) : 0);
+          const rec = resolvePrRec(v209);
+          return v208 + (rec.total_practical_score !== undefined ? parseFloat(rec.total_practical_score) : 0);
       }, 0);
       const v206 = v187.filter(v210 => {
-          const nK = window.normalizeSubjectName ? window.normalizeSubjectName(v210) : v210;
-          return normalizedPrMarks[nK] && normalizedPrMarks[nK].total_practical_score !== undefined;
+          const rec = resolvePrRec(v210);
+          return rec.total_practical_score !== undefined;
       });
       const v207 = v206.length > 0 ? v206.reduce((v211, v212) => {
-          const nK = window.normalizeSubjectName ? window.normalizeSubjectName(v212) : v212;
-          return v211 + parseFloat(normalizedPrMarks[nK].total_practical_score);
+          const rec = resolvePrRec(v212);
+          return v211 + parseFloat(rec.total_practical_score);
       }, 0) / v206.length : 0;
       return "<div class=\"card\" data-sid=\"" + v203.id + "\" style=\"margin-bottom:1rem\">\n          <div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem\">\n            <div style=\"display:flex;align-items:center;gap:0.6rem\">\n              <div class=\"avatar\" style=\"width:36px;height:36px;font-size:0.9rem\">" + (v203.photo ? "<img src=\"" + v203.photo + "\" loading=\"lazy\" decoding=\"async\">" : "" + escapeHtml(v203.name.charAt(0))) + "</div>\n              <div><h3 style=\"font-size:0.9rem\">" + escapeHtml(v203.name) + "</h3><p style=\"font-size:0.72rem\">Roll: " + escapeHtml(v203.roll) + "</p></div>\n            </div>\n            <div style=\"text-align:right\"><div style=\"font-weight:800;color:var(--primary)\">" + v207.toFixed(1) + "/" + v186 + "</div><div style=\"font-size:0.7rem;color:var(--text-muted)\">Average</div></div>\n          </div>\n          <div style=\"overflow-x:auto;padding-bottom:0.25rem;\">\n            <div style=\"display:flex;gap:0.5rem;min-width:max-content\">\n              " + v187.map((v213, v214) => {
         const v215 = window.SUBJECT_COLORS[v214 % window.SUBJECT_COLORS.length] || "#4f46e5";
-        const nK2 = window.normalizeSubjectName ? window.normalizeSubjectName(v213) : v213;
-        const v216 = normalizedPrMarks[nK2] || {};
+        const v216 = resolvePrRec(v213);
         const v217 = v216.total_practical_score !== undefined ? parseFloat(v216.total_practical_score).toFixed(1) : "-";
         return "<div style=\"text-align:center;width:75px\">\n                  <div style=\"font-size:0.65rem;color:" + v215 + ";font-weight:700;margin-bottom:3px\">" + escapeHtml(v213.substring(0, 5).toUpperCase()) + "</div>\n                  <button class=\"marks-input\" \n                    onclick=\"window.openEvaluateModal('" + v203.id + "','" + escapeHtml(v213) + "')\" \n                    style=\"border: 1px solid " + v215 + "33; width:100%; font-size:0.9rem; text-align:center; padding:0.4rem 0; background: white; border-radius: 4px; cursor: pointer; min-height: 38px;\">\n                    " + v217 + "\n                  </button>\n                </div>";
       }).join("") + "\n            </div>\n          </div>\n        </div>";

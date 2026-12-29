@@ -3182,7 +3182,9 @@ window.loadParentCASData = async function () {
       });
     }
 
-    if (v290.length === 0) {
+    if (window.reconcileCASOutcomesWithConfig) {
+      v290 = window.reconcileCASOutcomesWithConfig(v288 || [], v281, v284, v282);
+    } else if (v290.length === 0) {
       v290 = v286.criteria
         .filter(c => {
           if (!c.theme && !c.skill) return true;
@@ -3229,6 +3231,7 @@ window.loadParentCASData = async function () {
         const v306 = v303 ? v303.remedial_status : "";
         const p1RemP13 = v303 && v303.phase1_remarks ? "<div style=\"font-size:0.72rem; color:#475569; margin-top:0.2rem;\"><strong>कैफियत:</strong> " + escapeHtml(v303.phase1_remarks) + "</div>" : "";
         const p2RemP13 = v303 && v303.phase2_remarks ? "<div style=\"font-size:0.72rem; color:#047857; margin-top:0.15rem;\"><strong>सहायता कैफियत:</strong> " + escapeHtml(v303.phase2_remarks) + "</div>" : "";
+        const disBadgeP13 = v303 && v303.disability_override ? "<div style=\"display:inline-block; margin-top:0.2rem; background:#ede9fe; color:#5b21b6; padding:2px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;\">♿ Accommodation: " + escapeHtml(v303.disability_override.replace(/_/g, " ")) + "</div>" : "";
         const v307 = v304 ? parseInt(v304, 10) : null;
         const v308 = v305 ? parseInt(v305, 10) : null;
         const v309 = (v308 !== null && !isNaN(v308)) ? v308 : ((v307 !== null && !isNaN(v307)) ? v307 : null);
@@ -3236,7 +3239,10 @@ window.loadParentCASData = async function () {
           v295 += v309;
           v296++;
         }
-        v294 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v302.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(v302.description) + "</span>\n                        " + (v306 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + p1RemP13 + p2RemP13 + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--primary);\">" + (v304 || "—") + "</td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--success);\">" + (v305 || "—") + "</td>\n                </tr>";
+        const descP13 = window.sanitizeNepaliText ? window.sanitizeNepaliText(v302.description) : v302.description;
+        const r1Lbl13 = v307 && window.getCASRatingLevelInfo ? (v307 + " (" + window.getCASRatingLevelInfo(v307, v284).label + ")") : (v304 || "—");
+        const r2Lbl13 = v308 && window.getCASRatingLevelInfo ? (v308 + " (" + window.getCASRatingLevelInfo(v308, v284).label + ")") : (v305 || "—");
+        v294 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v302.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(descP13) + "</span>\n                        " + (v306 === "Requires Support" ? "<span class=\"badge badge-a\" style=\"margin-left:0.5rem; background:#fee2e2; color:#dc2626; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:700;\">Requires Support</span>" : "") + disBadgeP13 + p1RemP13 + p2RemP13 + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--primary);\">" + escapeHtml(r1Lbl13) + "</td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--success);\">" + escapeHtml(r2Lbl13) + "</td>\n                </tr>";
       });
       v294 += "</tbody></table>";
     } else {
@@ -3249,6 +3255,7 @@ window.loadParentCASData = async function () {
         const v314 = v312 ? v312.phase2_rating : "";
         const p1RemP45 = v312 && v312.phase1_remarks ? "<div style=\"font-size:0.72rem; color:#475569; margin-top:0.2rem;\"><strong>कैफियत:</strong> " + escapeHtml(v312.phase1_remarks) + "</div>" : "";
         const p2RemP45 = v312 && v312.phase2_remarks ? "<div style=\"font-size:0.72rem; color:#047857; margin-top:0.15rem;\"><strong>सहायता कैफियत:</strong> " + escapeHtml(v312.phase2_remarks) + "</div>" : "";
+        const disBadgeP45 = v312 && v312.disability_override ? "<div style=\"display:inline-block; margin-top:0.2rem; background:#ede9fe; color:#5b21b6; padding:2px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;\">♿ Accommodation: " + escapeHtml(v312.disability_override.replace(/_/g, " ")) + "</div>" : "";
         const v315 = v313 ? parseInt(v313, 10) : null;
         const v316 = v314 ? parseInt(v314, 10) : null;
         let v317 = v316 || v315;
@@ -3256,7 +3263,10 @@ window.loadParentCASData = async function () {
           v295 += v317;
           v296++;
         }
-        v294 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v311.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(v311.description) + "</span>\n                        " + ((v315 === 1 || v315 === 2) && !v316 ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Additional support pending.</div>" : "") + p1RemP45 + p2RemP45 + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--primary);\">" + (v313 || "—") + "</td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--success);\">" + (v314 || "—") + "</td>\n                </tr>";
+        const descP45 = window.sanitizeNepaliText ? window.sanitizeNepaliText(v311.description) : v311.description;
+        const r1Lbl45 = v315 && window.getCASRatingLevelInfo ? (v315 + " (" + window.getCASRatingLevelInfo(v315, v284).label + ")") : (v313 || "—");
+        const r2Lbl45 = v316 && window.getCASRatingLevelInfo ? (v316 + " (" + window.getCASRatingLevelInfo(v316, v284).label + ")") : (v314 || "—");
+        v294 += "<tr style=\"border-bottom:1px solid #f1f5f9;\">\n                    <td style=\"padding:0.75rem 0.5rem;\">\n                        <span style=\"font-weight:700; color:var(--primary); font-size:0.75rem; display:block;\">[" + v311.indicator_code + "]</span>\n                        <span style=\"color:var(--text-main); font-weight:500;\">" + escapeHtml(descP45) + "</span>\n                        " + ((v315 === 1 || v315 === 2) && !v316 ? "<div style=\"background:#fee2e2; color:#dc2626; padding:0.35rem; border-radius:6px; font-size:0.75rem; font-weight:700; margin-top:0.25rem;\">⚠️ Additional support pending.</div>" : "") + disBadgeP45 + p1RemP45 + p2RemP45 + "\n                    </td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--primary);\">" + escapeHtml(r1Lbl45) + "</td>\n                    <td style=\"padding:0.75rem 0.5rem; text-align:center; font-weight:700; color:var(--success);\">" + escapeHtml(r2Lbl45) + "</td>\n                </tr>";
       });
       v294 += "</tbody></table>";
     }
