@@ -5803,8 +5803,9 @@ window.loadTeacherCASData = async function () {
       "अभिभावक प्रतिक्रिया (Parent Feedback)"
     ];
     const buildMethodOpts = (curVal) => {
-      const list = (curVal && !v1103.includes(curVal)) ? [curVal, ...v1103] : v1103;
-      return list.map(m => "<option value=\"" + escapeHtml(m) + "\" " + (curVal === m ? "selected" : "") + ">" + escapeHtml(m) + "</option>").join("");
+      const normVal = window.normalizeCASAssessmentMethod ? window.normalizeCASAssessmentMethod(curVal) : curVal;
+      const list = (normVal && !v1103.includes(normVal)) ? [normVal, ...v1103] : v1103;
+      return list.map(m => "<option value=\"" + escapeHtml(m) + "\" " + (normVal === m ? "selected" : "") + ">" + escapeHtml(m) + "</option>").join("");
     };
     const DISABILITY_OPTIONS = [
       { value: "", label: "None" },

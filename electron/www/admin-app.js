@@ -5276,8 +5276,9 @@ window.loadCASData = async function () {
       "अभिभावक प्रतिक्रिया (Parent Feedback)"
     ];
     const buildAdminMethodOpts = (curVal) => {
-      const list = (curVal && !cdc2083Methods.includes(curVal)) ? [curVal, ...cdc2083Methods] : cdc2083Methods;
-      return list.map(m => "<option value=\"" + escapeHtml(m) + "\" " + (curVal === m ? "selected" : "") + ">" + escapeHtml(m) + "</option>").join("");
+      const normVal = window.normalizeCASAssessmentMethod ? window.normalizeCASAssessmentMethod(curVal) : curVal;
+      const list = (normVal && !cdc2083Methods.includes(normVal)) ? [normVal, ...cdc2083Methods] : cdc2083Methods;
+      return list.map(m => "<option value=\"" + escapeHtml(m) + "\" " + (normVal === m ? "selected" : "") + ">" + escapeHtml(m) + "</option>").join("");
     };
     const ADMIN_DISABILITY_OPTIONS = [
       { value: "", label: "None" },

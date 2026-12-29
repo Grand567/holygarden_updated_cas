@@ -11808,75 +11808,75 @@ window.CAS_CONFIG = {
         "criteria": [
           {
             "code": "LKG-MTH-T1-1",
-            "skill": "Object Dimension Analytics (Size & Properties)",
+            "skill": "Object Dimension Analytics (Size & Properties) / वस्तुको आकार र गुण तुलना",
             "theme": "Me and My Family",
             "desc": "वस्तुको आकार र गुण तुलना (ठूलो/सानो, अग्लो/होचो, लामो/छोटो, मोटो/पातलो) — Object Dimension Analytics (Size & Properties). Detailed Objective: To evaluate, contrast, and sort real-world objects using comparative sets: big/small, tall/short, long/short, thick/thin.\n[4] Flawlessly categorizes mixed items according to specific dimension parameters instantly without errors.\n[3] Sorts items correctly across major dimensions, showing occasional hesitation on borderline thick/thin checks.\n[2] Understands basic size scales (big/small) but consistently struggles with long/short or thick/thin variables.\n[1] Fails to recognize physical dimension properties, sorting test assets randomly."
           },
           {
             "code": "LKG-MTH-T1-2",
-            "skill": "Geometric Shape Analytics & Color Fields",
+            "skill": "Geometric Shape Analytics & Color Fields / ज्यामितीय आकार र रङ वर्गीकरण",
             "theme": "Me and My Family",
-            "desc": "१ देखि १० सम्मको अङ्क पहिचान र गणना — Geometric Shape Analytics & Color Fields. Detailed Objective: To identify, trace, and print Circles, Triangles, Squares, and Rectangles while sorting them across color codes (blue, red, orange, yellow, brown, green).\n[4] Flawlessly draws and groups shapes by both geometry and color attributes simultaneously.\n[3] Traces and names shapes cleanly, matching colors accurately with minimal line errors.\n[2] Confuses Rectangles with Squares; shape boundaries are shaky, and color classification requires checking.\n[1] Unable to identify basic shapes or sort items by their target colors."
+            "desc": "ज्यामितीय आकार (वृत्त, त्रिभुज, वर्ग, आयत) र रङ पहिचान तथा वर्गीकरण — Geometric Shape Analytics & Color Fields. Detailed Objective: To identify, trace, and print Circles, Triangles, Squares, and Rectangles while sorting them across color codes (blue, red, orange, yellow, brown, green).\n[4] Flawlessly draws and groups shapes by both geometry and color attributes simultaneously.\n[3] Traces and names shapes cleanly, matching colors accurately with minimal line errors.\n[2] Confuses Rectangles with Squares; shape boundaries are shaky, and color classification requires checking.\n[1] Unable to identify basic shapes or sort items by their target colors."
           },
           {
             "code": "LKG-MTH-T1-3",
-            "skill": "Numerical Auditing Basics (1-10 / १-१०)",
+            "skill": "Numerical Auditing Basics (1-10 / १-१०) / १ देखि १० सम्म मौखिक गणना",
             "theme": "Me and My Family",
-            "desc": "Numerical Auditing Basics (1-10 / १-१०). Detailed Objective: To speak, rote count, and hear numbers from 1 to 10 and १ to १० in sequence.\n[4] Recites both language number tracks up to 10 effortlessly with perfect rhythm.\n[3] Counts aloud up to 10, with minor hesitation during specific value transitions.\n[2] Regularly skips numbers or jumbles digit order when counting past 5.\n[1] Unable to complete sequential number tracking up to 5 in either language format."
+            "desc": "१ देखि १० सम्म मौखिक गणना र क्रमबद्ध उच्चारण (१–१० / 1–10) — Numerical Auditing Basics (1-10 / १-१०). Detailed Objective: To speak, rote count, and hear numbers from 1 to 10 and १ to १० in sequence.\n[4] Recites both language number tracks up to 10 effortlessly with perfect rhythm.\n[3] Counts aloud up to 10, with minor hesitation during specific value transitions.\n[2] Regularly skips numbers or jumbles digit order when counting past 5.\n[1] Unable to complete sequential number tracking up to 5 in either language format."
           },
           {
             "code": "LKG-MTH-T1-4",
-            "skill": "Print Digit Literacy & Value Layouts (1-10 / १-१०)",
+            "skill": "Print Digit Literacy & Value Layouts (1-10 / १-१०) / १–१० अङ्क पठन, लेखन र मिलान",
             "theme": "Me and My Family",
-            "desc": "Print Digit Literacy & Value Layouts (1-10 / १-१०). Detailed Objective: To read, print, match, and trace digits 1 to 10 and १ to १०, linking digit cards with precise object quantities.\n[4] Prints all numbers cleanly, matches digits to quantity sets flawlessly, and writes names from 1 to 10 independently.\n[3] Writes digits 1 to 10 successfully; counts item groups accurately with minor grid layout mistakes.\n[2] Reverses written numbers (e.g., 6 or 9); struggles to match digits with objects past count 5.\n[1] Written symbols are unreadable; cannot match numbers to physical object quantities."
+            "desc": "१ देखि १० सम्म अङ्क पठन, लेखन र वस्तु मिलान (१–१० / 1–10) — Print Digit Literacy & Value Layouts (1-10 / १-१०). Detailed Objective: To read, print, match, and trace digits 1 to 10 and १ to १०, linking digit cards with precise object quantities.\n[4] Prints all numbers cleanly, matches digits to quantity sets flawlessly, and writes names from 1 to 10 independently.\n[3] Writes digits 1 to 10 successfully; counts item groups accurately with minor grid layout mistakes.\n[2] Reverses written numbers (e.g., 6 or 9); struggles to match digits with objects past count 5.\n[1] Written symbols are unreadable; cannot match numbers to physical object quantities."
           },
           {
             "code": "LKG-MTH-T2-1",
-            "skill": "Advanced Quantity Balancing & Value Positioning (1-10)",
+            "skill": "Quantity Balancing & Value Positioning (1-10) / १–१० अघिल्लो, पछिल्लो र छुटेको अङ्क",
             "theme": "My School and Community",
-            "desc": "विद्यालय परिवेशका वस्तुहरू गणना र तुलना गर्ने (बढी/कम) — Advanced Quantity Balancing & Value Positioning (1-10). Detailed Objective: To evaluate numeric balances, identify \"what comes before and after,\" and fill missing gap strings within the 1-10 range.\n[4] Instantly identifies neighbor values (before/after) and tracks missing number sequences flawlessly.\n[3] Determines neighboring numbers correctly, utilizing visual number lines for minor support.\n[2] Solves \"after\" steps easily but routinely fails to find the number that comes \"before\".\n[1] Lacks any number positioning awareness; cannot trace missing number lines."
+            "desc": "१ देखि १० सम्म अघिल्लो, पछिल्लो र छुटेको अङ्क पहिचान — Advanced Quantity Balancing & Value Positioning (1-10). Detailed Objective: To evaluate numeric balances, identify \"what comes before and after,\" and fill missing gap strings within the 1-10 range.\n[4] Instantly identifies neighbor values (before/after) and tracks missing number sequences flawlessly.\n[3] Determines neighboring numbers correctly, utilizing visual number lines for minor support.\n[2] Solves \"after\" steps easily but routinely fails to find the number that comes \"before\".\n[1] Lacks any number positioning awareness; cannot trace missing number lines."
           },
           {
             "code": "LKG-MTH-T2-2",
-            "skill": "Literacy Extensions: Higher Digit Tracks (11-20 / ११-२०)",
+            "skill": "Higher Digit Tracks (11-20 / ११-२०) / ११ देखि २० सम्म अङ्क पठन र लेखन",
             "theme": "My School and Community",
-            "desc": "Literacy Extensions: Higher Digit Tracks (11-20 / ११-२०). Detailed Objective: To read, write, trace, and count higher numbers from 11 to 20 and ११ to २०, maintaining proper digit positioning.\n[4] Reads and prints numbers 11-20 and ११-२० perfectly, matching number names up to 20 seamlessly.\n[3] Writes higher numbers cleanly; handles value names with minimal tracking or alignment errors.\n[2] Mixes digit placement order (e.g., writing 21 for 12); requires steady supervision.\n[1] Unable to read, write, or comprehend numbers past 10."
+            "desc": "११ देखि २० सम्म अङ्क पठन, लेखन र गणना (११–२० / 11–20) — Literacy Extensions: Higher Digit Tracks (11-20 / ११-२०). Detailed Objective: To read, write, trace, and count higher numbers from 11 to 20 and ११ to २०, maintaining proper digit positioning.\n[4] Reads and prints numbers 11-20 and ११-२० perfectly, matching number names up to 20 seamlessly.\n[3] Writes higher numbers cleanly; handles value names with minimal tracking or alignment errors.\n[2] Mixes digit placement order (e.g., writing 21 for 12); requires steady supervision.\n[1] Unable to read, write, or comprehend numbers past 10."
           },
           {
             "code": "LKG-MTH-T2-3",
-            "skill": "Foundational Arithmetic Processing: Single-Digit Operations",
+            "skill": "Single-Digit Addition & Subtraction / एक-अङ्कीय सरल जोड र घटाउ",
             "theme": "My School and Community",
-            "desc": "वस्तुको स्थान पहिचान (भित्र/बाहिर, माथि/तल, अगाडि/पछाडि) — Foundational Arithmetic Processing: Single-Digit Operations. Detailed Objective: To execute basic single-digit addition and subtraction operations using concrete picture models and object clusters.\n[4] Flawlessly computes single-digit addition and subtraction values using picture counters independently.\n[3] Computes equation values successfully, counting cross-check models with few errors.\n[2] Performs addition well but consistently struggles to process subtraction (removing items) setups.\n[1] Cannot interpret arithmetic operation signs ($+$ or $-$) or solve simple picture operations."
+            "desc": "एक-अङ्कीय सरल जोड र घटाउ (चित्र र ठोस सामग्रीको प्रयोग) — Foundational Arithmetic Processing: Single-Digit Operations. Detailed Objective: To execute basic single-digit addition and subtraction operations using concrete picture models and object clusters.\n[4] Flawlessly computes single-digit addition and subtraction values using picture counters independently.\n[3] Computes equation values successfully, counting cross-check models with few errors.\n[2] Performs addition well but consistently struggles to process subtraction (removing items) setups.\n[1] Cannot interpret arithmetic operation signs (+ or -) or solve simple picture operations."
           },
           {
             "code": "LKG-MTH-T3-1",
-            "skill": "Extended Number Operations (21-50 / २१-५०)",
+            "skill": "Extended Number Operations (21-50 / २१-५०) / २१ देखि ५० सम्म अङ्क पठन र लेखन",
             "theme": "Our Surrounding",
-            "desc": "Extended Number Operations (21-50 / २१-५०). Detailed Objective: To read, print, and track numbers from 21 to 50 and २१ to ५०, expanding quantitative literacy scales.\n[4] Masterfully reads, counts, and prints numbers up to 50 in both language systems without errors.\n[3] Writes numbers up to 50 successfully, showing minor proportion errors on high number lines.\n[2] Confuses number family milestones (e.g., matching 30s with 40s), needing regular prompts.\n[1] Fails to count or print high-range numbers past 20 independently."
+            "desc": "२१ देखि ५० सम्म अङ्क पठन, लेखन र गणना (२१–५० / 21–50) — Extended Number Operations (21-50 / २१-५०). Detailed Objective: To read, print, and track numbers from 21 to 50 and २१ to ५०, expanding quantitative literacy scales.\n[4] Masterfully reads, counts, and prints numbers up to 50 in both language systems without errors.\n[3] Writes numbers up to 50 successfully, showing minor proportion errors on high number lines.\n[2] Confuses number family milestones (e.g., matching 30s with 40s), needing regular prompts.\n[1] Fails to count or print high-range numbers past 20 independently."
           },
           {
             "code": "LKG-MTH-T3-2",
-            "skill": "High-Tier Positioning Logic & Number Gaps (1-50)",
+            "skill": "Positioning Logic & Number Gaps (1-50) / १–५० अघिल्लो, पछिल्लो र बिचको अङ्क",
             "theme": "Our Surrounding",
-            "desc": "गणितीय आधारभूत सीप — High-Tier Positioning Logic & Number Gaps (1-50). Detailed Objective: To determine what comes before, after, and in-between numbers, and complete missing digit rows up to 50.\n[4] Instantly solves before/after/in-between positions across the full 1-50 range perfectly.\n[3] Completes high-tier missing number lines successfully with minimal tracking guidance.\n[2] Gets lost in sequence strings when numbers cross past 30, skipping values frequently.\n[1] Unable to find missing digits or order values inside high-range number tracks."
+            "desc": "१ देखि ५० सम्म अघिल्लो, पछिल्लो, बिचको र छुटेको अङ्क पहिचान — High-Tier Positioning Logic & Number Gaps (1-50). Detailed Objective: To determine what comes before, after, and in-between numbers, and complete missing digit rows up to 50.\n[4] Instantly solves before/after/in-between positions across the full 1-50 range perfectly.\n[3] Completes high-tier missing number lines successfully with minimal tracking guidance.\n[2] Gets lost in sequence strings when numbers cross past 30, skipping values frequently.\n[1] Unable to find missing digits or order values inside high-range number tracks."
           },
           {
             "code": "LKG-MTH-T3-3",
-            "skill": "Quantity Systems & Comparison Scales",
+            "skill": "Quantity Comparison & Backward Counting / सङ्ख्या तुलना (>, <, =) र उल्टो गन्ती",
             "theme": "Our Surrounding",
-            "desc": "गणितीय आधारभूत सीप — Quantity Systems & Comparison Scales (Bigger/Smaller, More/Less, Backward Counting). Detailed Objective: To evaluate numeric weight values ($>$, $<$, $=$), recognize more/less items, count backward (10-1), and build number name vocabularies up to 50.\n[4] Applies comparison signs perfectly, counts backward fluently, and writes number names flawlessly.\n[3] Compares values accurately using object sets; counts backward with minor hesitation.\n[2] Identifies more/less items but misapplies comparison math signs ($>$, $<$, $=$) on paper digits.\n[1] Lacks backward sequencing skills or basic numeric value comparison logic."
+            "desc": "सङ्ख्या तुलना (>, <, =), बढी/कम, उल्टो गन्ती (१०–१) र १–५० अङ्क नाम — Quantity Systems & Comparison Scales (Bigger/Smaller, More/Less, Backward Counting). Detailed Objective: To evaluate numeric weight values (>, <, =), recognize more/less items, count backward (10-1), and build number name vocabularies up to 50.\n[4] Applies comparison signs perfectly, counts backward fluently, and writes number names flawlessly.\n[3] Compares values accurately using object sets; counts backward with minor hesitation.\n[2] Identifies more/less items but misapplies comparison math signs (>, <, =) on paper digits.\n[1] Lacks backward sequencing skills or basic numeric value comparison logic."
           },
           {
             "code": "LKG-MTH-T3-4",
-            "skill": "Applied Financial Literacy & Calendar Mechanics",
+            "skill": "Currency & Calendar Mechanics / नेपाली मुद्रा तथा बार र महिनाको क्रम",
             "theme": "Our Surrounding",
-            "desc": "गणितीय आधारभूत सीप — Applied Financial Literacy & Calendar Mechanics. Detailed Objective: To identify and distinguish daily currency notes and coins, and memorize the sequence of months and days.\n[4] Instantly recognizes note/coin denominations and recites all days and months in perfect order.\n[3] Differentiates cash formats correctly; recalls calendar lists with minimal prompting.\n[2] Confuses note values; requires guidance to correctly sequence calendar arrays.\n[1] Cannot identify currency values or name baseline calendar tracks."
+            "desc": "नेपाली नोट र सिक्का पहिचान तथा बार र महिनाको क्रम — Applied Financial Literacy & Calendar Mechanics. Detailed Objective: To identify and distinguish daily currency notes and coins, and memorize the sequence of months and days.\n[4] Instantly recognizes note/coin denominations and recites all days and months in perfect order.\n[3] Differentiates cash formats correctly; recalls calendar lists with minimal prompting.\n[2] Confuses note values; requires guidance to correctly sequence calendar arrays.\n[1] Cannot identify currency values or name baseline calendar tracks."
           },
           {
             "code": "LKG-MTH-T3-5",
-            "skill": "Terminal Synthesis Processing & Exam Performance",
+            "skill": "Terminal Synthesis & Evaluation / मिश्रित गणितीय अभ्यास र समग्र मूल्याङ्कन",
             "theme": "Our Surrounding",
-            "desc": "गणितीय आधारभूत सीप — Terminal Synthesis Processing & Exam Performance. Detailed Objective: To solve mixed arithmetic sheets, reorder jumbled numbers, match colors, and complete final evaluation steps.\n[4] Flawlessly executes all terminal assessment layers independently, showing advanced math competency.\n[3] Completes all evaluation sections systematically, following structural instructions with minor errors.\n[2] Completes partial assessment pages; tracking accuracy drops on complex sheets without supervision.\n[1] Struggles with basic arithmetic steps, requiring intensive individual direction."
+            "desc": "मिश्रित गणितीय अभ्यास, क्रम मिलान र समग्र मूल्याङ्कन — Terminal Synthesis Processing & Exam Performance. Detailed Objective: To solve mixed arithmetic sheets, reorder jumbled numbers, match colors, and complete final evaluation steps.\n[4] Flawlessly executes all terminal assessment layers independently, showing advanced math competency.\n[3] Completes all evaluation sections systematically, following structural instructions with minor errors.\n[2] Completes partial assessment pages; tracking accuracy drops on complex sheets without supervision.\n[1] Struggles with basic arithmetic steps, requiring intensive individual direction."
           },
           {
             "code": "LKG-MTH-T4-1",
@@ -11928,69 +11928,69 @@ window.CAS_CONFIG = {
         "criteria": [
           {
             "code": "UKG-MTH-T1-1",
-            "skill": "Spatial Orientation & Relative Sizing (Position & Size)",
+            "skill": "Spatial Orientation & Relative Sizing / स्थानगत अवधारणा र आकार तुलना",
             "theme": "Me and My Family",
-            "desc": "१ देखि ५० सम्म अङ्क गणना, पहिचान र क्रमबद्ध लेखन — Spatial Orientation & Relative Sizing (Position & Size). Detailed Objective: To evaluate, differentiate, and apply positional and dimension parameters: inside/outside, left/right/between, up/down, near/far, bigger/smaller, taller/shorter, longer/shorter.\n[4] Instantly categorizes spatial layouts and sizing variations across all comparative parameters without errors.\n[3] Tracks positions and sizes correctly, showing minor sorting delays on left/right balances.\n[2] Maps basic sizes well but regularly confuses directional layouts like left/right or near/far.\n[1] Unable to process spatial orientation terms or differentiate item sizing variations."
+            "desc": "स्थानगत अवधारणा (भित्र/बाहिर, बायाँ/दायाँ/बिचमा, माथि/तल, नजिक/टाढा) र आकार तुलना (ठूलो/सानो, अग्लो/होचो, लामो/छोटो) — Spatial Orientation & Relative Sizing (Position & Size). Detailed Objective: To evaluate, differentiate, and apply positional and dimension parameters: inside/outside, left/right/between, up/down, near/far, bigger/smaller, taller/shorter, longer/shorter.\n[4] Instantly categorizes spatial layouts and sizing variations across all comparative parameters without errors.\n[3] Tracks positions and sizes correctly, showing minor sorting delays on left/right balances.\n[2] Maps basic sizes well but regularly confuses directional layouts like left/right or near/far.\n[1] Unable to process spatial orientation terms or differentiate item sizing variations."
           },
           {
             "code": "UKG-MTH-T1-2",
-            "skill": "Structural Linework & Geometry (Lines & Shapes)",
+            "skill": "Structural Linework & Geometry (Lines & Shapes) / रेखा अभ्यास र ज्यामितीय आकार",
             "theme": "Me and My Family",
-            "desc": "तुलना र मापन अवधारणा (लामो/छोटो, भारी/हलुका, भरि/खाली) — Structural Linework & Geometry (Lines & Shapes). Detailed Objective: To analyze linear assets (lines) and trace/draw geometric shapes: Circle, Triangle, Square, Oval, Rectangle.\n[4] Flawlessly draws and identifies all targeted geometric shapes, linking profiles cleanly to real-world objects.\n[3] Traces and identifies geometric layouts successfully with minor errors on Oval shapes.\n[2] Confuses Rectangles with Squares; shape perimeters are unstable and require guide dots.\n[1] Unable to identify or trace baseline geometric shape profiles."
+            "desc": "रेखा अभ्यास र ज्यामितीय आकार (वृत्त, त्रिभुज, वर्ग, अण्डाकार, आयत) पहिचान तथा रेखाङ्कन — Structural Linework & Geometry (Lines & Shapes). Detailed Objective: To analyze linear assets (lines) and trace/draw geometric shapes: Circle, Triangle, Square, Oval, Rectangle.\n[4] Flawlessly draws and identifies all targeted geometric shapes, linking profiles cleanly to real-world objects.\n[3] Traces and identifies geometric layouts successfully with minor errors on Oval shapes.\n[2] Confuses Rectangles with Squares; shape perimeters are unstable and require guide dots.\n[1] Unable to identify or trace baseline geometric shape profiles."
           },
           {
             "code": "UKG-MTH-T1-3",
-            "skill": "Quantitative Core Foundations: Number Processing (1-10)",
+            "skill": "Zero & Number Processing (1-10) / शून्य (०) र १ देखि १० सम्म अङ्क बोध",
             "theme": "Me and My Family",
-            "desc": "ज्यामितीय आकार र ढाँचा (Pattern) को पहिचान र निर्माण — Quantitative Core Foundations: Number Processing (1-10). Detailed Objective: To understand the concept of Zero (0), read numbers 1-10, and print digits 1-10 in proper order.\n[4] Flawlessly writes numbers 1-10, uses Zero conceptually, and matches digits to item sets perfectly.\n[3] Reads and prints digits 1 to 10 successfully; counts item arrays with very few errors.\n[2] Reverses specific written digits; struggles to apply the concept of zero within counting groups.\n[1] Written numeric marks are unreadable; cannot match values up to 10."
+            "desc": "शून्य (०) को अवधारणा तथा १ देखि १० सम्म अङ्क पठन, लेखन र क्रमबद्ध मिलान — Quantitative Core Foundations: Number Processing (1-10). Detailed Objective: To understand the concept of Zero (0), read numbers 1-10, and print digits 1-10 in proper order.\n[4] Flawlessly writes numbers 1-10, uses Zero conceptually, and matches digits to item sets perfectly.\n[3] Reads and prints digits 1 to 10 successfully; counts item arrays with very few errors.\n[2] Reverses specific written digits; struggles to apply the concept of zero within counting groups.\n[1] Written numeric marks are unreadable; cannot match values up to 10."
           },
           {
             "code": "UKG-MTH-T2-1",
-            "skill": "Quantitative Extension Foundations: Literacy & Units (1-20)",
+            "skill": "Number Names & Place Value (1-20) / १–२० अङ्क नाम र दस/एक स्थानमान",
             "theme": "My School and Community",
-            "desc": "Quantitative Extension Foundations: Literacy & Units (1-20). Detailed Objective: To read/write number names (1-20), process number units (tens/ones templates), and write Nepali number names (१-१०).\n[4] Flawlessly prints English/Nepali number names up to 20 and maps tens/ones unit grids independently.\n[3] Writes number names successfully; handles basic unit grids with minimal placement mistakes.\n[2] Writes text names but struggles to sort digits into correct tens and ones unit placeholders.\n[1] Cannot compile written number names or process basic tens/ones place value systems."
+            "desc": "१ देखि २० सम्म अङ्क र अक्षर नाम, दस/एक स्थानमान र नेपाली अङ्क नाम (१–१०) — Quantitative Extension Foundations: Literacy & Units (1-20). Detailed Objective: To read/write number names (1-20), process number units (tens/ones templates), and write Nepali number names (१-१०).\n[4] Flawlessly prints English/Nepali number names up to 20 and maps tens/ones unit grids independently.\n[3] Writes number names successfully; handles basic unit grids with minimal placement mistakes.\n[2] Writes text names but struggles to sort digits into correct tens and ones unit placeholders.\n[1] Cannot compile written number names or process basic tens/ones place value systems."
           },
           {
             "code": "UKG-MTH-T2-2",
-            "skill": "Sequential Position Logic & Comparison Systems",
+            "skill": "Sequential Position & Comparison (1-15) / अघिल्लो, पछिल्लो, बिचको अङ्क र रङ पहिचान",
             "theme": "My School and Community",
-            "desc": "साधारण एक-अङ्कीय घटाउ (वस्तु र चित्रको माध्यमबाट) — Sequential Position Logic & Comparison Systems. Detailed Objective: To solve before, after, and between spaces (1-15), identify bigger/smaller digits, and map color terms (red, blue, green, orange, purple).\n[4] Instantly identifies neighbor values, compares digit weights perfectly, and links color codes flawlessly.\n[3] Solves positional missing numbers and matches color parameters with very few errors.\n[2] Finds numbers \"after\" correctly but fails to solve numbers that come \"before\" in the sequence.\n[1] Lacks number order awareness; cannot identify larger/smaller digits."
+            "desc": "अघिल्लो, पछिल्लो र बिचको अङ्क (१–१५), सानो/ठूलो तुलना र रङ पहिचान — Sequential Position Logic & Comparison Systems. Detailed Objective: To solve before, after, and between spaces (1-15), identify bigger/smaller digits, and map color terms (red, blue, green, orange, purple).\n[4] Instantly identifies neighbor values, compares digit weights perfectly, and links color codes flawlessly.\n[3] Solves positional missing numbers and matches color parameters with very few errors.\n[2] Finds numbers \"after\" correctly but fails to solve numbers that come \"before\" in the sequence.\n[1] Lacks number order awareness; cannot identify larger/smaller digits."
           },
           {
             "code": "UKG-MTH-T2-3",
-            "skill": "Numerical Properties & Single-Digit Operations",
+            "skill": "Odd/Even, Single-Digit Operations & Ordering / जोर–बिजोर, जोड–घटाउ र उल्टो गन्ती (२०–१)",
             "theme": "My School and Community",
-            "desc": "Numerical Properties & Single-Digit Operations. Detailed Objective: To classify odd and even numbers, execute single-digit addition and subtraction, perform skip counting of 2, use ordering trends (ascending/descending), and backward count (20-1 / २०-१).\n[4] Masterfully computes single-digit equations, separates odd/even sets, and maps ascending/descending layouts flawlessly.\n[3] Solves addition/subtraction equations and counts backward from 20 with minor structural errors.\n[2] Handles addition well but fails to process backward tracking or descending arrays properly.\n[1] Unable to compute basic single-digit systems or classify odd/even digits."
+            "desc": "जोर–बिजोर सङ्ख्या, एक-अङ्कीय जोड–घटाउ, २ को फड्को गन्ती, आरोही/अवरोही क्रम र उल्टो गन्ती (२०–१) — Numerical Properties & Single-Digit Operations. Detailed Objective: To classify odd and even numbers, execute single-digit addition and subtraction, perform skip counting of 2, use ordering trends (ascending/descending), and backward count (20-1 / २०-१).\n[4] Masterfully computes single-digit equations, separates odd/even sets, and maps ascending/descending layouts flawlessly.\n[3] Solves addition/subtraction equations and counts backward from 20 with minor structural errors.\n[2] Handles addition well but fails to process backward tracking or descending arrays properly.\n[1] Unable to compute basic single-digit systems or classify odd/even digits."
           },
           {
             "code": "UKG-MTH-T3-1",
-            "skill": "High-Tier Numeric Competency: Scale Expansion (21-50 / २१-५०)",
+            "skill": "Numeric Scale Expansion (21-100 / २१-१००) / २१ देखि १०० सम्म अङ्क पठन र लेखन",
             "theme": "Our Surrounding",
-            "desc": "High-Tier Numeric Competency: Scale Expansion (21-50 / २१-५०). Detailed Objective: To read, print, and sequence numbers 21 to 50 and २१ to ५०, writing matching number names up to fifty.\n[4] Masterfully processes and prints numbers and names up to 50 in both language styles perfectly.\n[3] Writes high-tier numbers successfully, showing minor spacing adjustments on long number rows.\n[2] Skips digit families when tracking past 30, requiring regular verbal check clues.\n[1] Unable to read or print high-range numbers past 20 independently."
+            "desc": "२१ देखि १०० (२१–१००) सम्म अङ्क पठन, लेखन, क्रमबद्धता र ५० सम्म अङ्क नाम — High-Tier Numeric Competency: Scale Expansion (21-100 / २१-१००). Detailed Objective: To read, print, and sequence numbers 21 to 100 and २१ to १०० (including 21–50 and 51–100 milestones), writing matching number names up to fifty.\n[4] Masterfully processes and prints numbers up to 100 (and names up to 50) in both language styles perfectly.\n[3] Writes high-tier numbers up to 100 successfully, showing minor spacing adjustments on long number rows.\n[2] Skips digit families when tracking past 30 or 50, requiring regular verbal check clues.\n[1] Unable to read or print high-range numbers past 20 independently."
           },
           {
             "code": "UKG-MTH-T3-2",
-            "skill": "Multi-Dimensional Geometry & Positional Systems Revision",
+            "skill": "Geometry, Weight Comparison & Patterns / ज्यामितीय आकार (अण्डाकार, शङ्कु, हिरा), हलुका/भारी र ढाँचा",
             "theme": "Our Surrounding",
-            "desc": "अङ्क र अक्षर मिलान (१ देखि २० सम्म) — Multi-Dimensional Geometry & Positional Systems Revision. Detailed Objective: To master complex shape layouts (Oval, Cone), re-evaluate missing arrays (before, after, between), and solve advanced object patterns.\n[4] Flawlessly separates Cone/Oval perimeters, tracks missing slots, and solves pattern extensions perfectly.\n[3] Identifies advanced shapes and patterns with minimal structural guidance.\n[2] Follows basic repeating patterns but confuses complex shape definitions like Cone vs. Triangle.\n[1] Cannot map missing spaces or identify advanced geometric configurations."
+            "desc": "ज्यामितीय आकार (अण्डाकार, शङ्कु, हिरा/डायमन्ड), हलुका/भारी तुलना, छुटेको अङ्क र ढाँचा अभ्यास — Multi-Dimensional Geometry & Positional Systems Revision. Detailed Objective: To master complex shape layouts (Oval, Cone, Diamond), compare lighter/heavier objects, re-evaluate missing arrays (before, after, between), and solve advanced object patterns.\n[4] Flawlessly distinguishes Oval/Cone/Diamond shapes, compares lighter/heavier weights, tracks missing slots, and solves pattern extensions perfectly.\n[3] Identifies advanced shapes, weight comparisons, and patterns with minimal structural guidance.\n[2] Follows basic repeating patterns but confuses complex shape definitions like Cone/Diamond vs. Triangle.\n[1] Cannot map missing spaces or identify advanced geometric configurations."
           },
           {
             "code": "UKG-MTH-T3-3",
-            "skill": "Operational Scaling: Two-Digit Analytics & Advanced Counting",
+            "skill": "Two-Digit Operations, Grouping & Whole/Half / दुई-अङ्कीय जोड–घटाउ, फड्को गन्ती र पूर्ण–आधा",
             "theme": "Our Surrounding",
-            "desc": "गणितीय आधारभूत सीप — Operational Scaling: Two-Digit Analytics & Advanced Counting. Detailed Objective: To calculate two-digit addition and subtraction equations, analyze tens/units grids, perform skip counting of 2-6, and backward count (30-1).\n[4] Flawlessly computes two-digit equations, handles skip counting up to 6, and breaks down tens/units grids accurately.\n[3] Computes two-digit equations and handles skip counting chains with very few calculation errors.\n[2] Performs addition operations but fails when equations require two-digit subtraction setups.\n[1] Unable to resolve two-digit operation frameworks or process basic skip links."
+            "desc": "दुई-अङ्कीय जोड–घटाउ, सरल गुणन, दस/एक स्थानमान, २–६ को फड्को गन्ती, पूर्ण–आधा र उल्टो गन्ती (३०–१) — Operational Scaling: Two-Digit Analytics & Advanced Counting. Detailed Objective: To calculate two-digit addition and subtraction equations, introduce simple picture multiplication and whole/half concepts, analyze tens/units grids, perform skip counting of 2-6, and backward count (30-1).\n[4] Flawlessly computes two-digit equations, handles skip counting up to 6, explains whole/half, and breaks down tens/units grids accurately.\n[3] Computes two-digit equations and handles skip counting chains with very few calculation errors.\n[2] Performs addition operations but fails when equations require two-digit subtraction setups.\n[1] Unable to resolve two-digit operation frameworks or process basic skip links."
           },
           {
             "code": "UKG-MTH-T3-4",
-            "skill": "Applied Functional Literacy: Days, Money, Time & Comparison Symbols",
+            "skill": "Days, Money, Time & Comparison Symbols / बार, मुद्रा, घडीको समय र तुलना चिह्न (>, <, =)",
             "theme": "Our Surrounding",
-            "desc": "गणितीय आधारभूत सीप — Applied Functional Literacy: Days, Money, Time & Comparison Symbols. Detailed Objective: To memorize days of the week, calculate money matters, read the clock (time), use ordinal numbers, and compare values ($>$, $<$, $=$).\n[4] Instantly reads clock hours, processes cash questions, uses comparison signs perfectly, and handles ordinal logic flawlessly.\n[3] Recites days in order, applies mathematical comparison signs ($>$, $<$, $=$) correctly, and maps time with minor errors.\n[2] Identifies currency sheets but struggles to use comparison signs or read clock configurations.\n[1] Fails to interpret operational symbols, currency weightings, or time metrics."
+            "desc": "हप्ताका बार, नेपाली मुद्रा, घडीको समय, क्रमसूचक सङ्ख्या र तुलना चिह्न (>, <, =) — Applied Functional Literacy: Days, Money, Time & Comparison Symbols. Detailed Objective: To memorize days of the week, calculate money matters, read the clock (time), use ordinal numbers, and compare values (>, <, =).\n[4] Instantly reads clock hours, processes cash questions, uses comparison signs perfectly, and handles ordinal logic flawlessly.\n[3] Recites days in order, applies mathematical comparison signs (>, <, =) correctly, and maps time with minor errors.\n[2] Identifies currency sheets but struggles to use comparison signs or read clock configurations.\n[1] Fails to interpret operational symbols, currency weightings, or time metrics."
           },
           {
             "code": "UKG-MTH-T3-5",
-            "skill": "Unified Terminal Synthesis & Comprehensive Evaluation Performance",
+            "skill": "Terminal Synthesis & Comprehensive Readiness / समग्र गणितीय अभ्यास र अन्तिम मूल्याङ्कन",
             "theme": "Our Surrounding",
-            "desc": "गणितीय आधारभूत सीप — Unified Terminal Synthesis & Comprehensive Evaluation Performance. Detailed Objective: To execute mixed operational sheets, draw shapes, solve sequence tracks, and prove total final UKG math readiness.\n[4] Flawlessly completes all comprehensive evaluation segments independently, showcasing absolute subject mastery.\n[3] Completes final assessment sections systematically, tracking instructional layouts with minor layout mistakes.\n[2] Completes partial assessment pages; tracking accuracy drops under mixed topic environments without teacher prompts.\n[1] Fails to navigate diagnostic math pages, showing very low concept retention."
+            "desc": "समग्र गणितीय अभ्यास, चित्र तालिका, आकार तथा अन्तिम तयारी मूल्याङ्कन — Unified Terminal Synthesis & Comprehensive Evaluation Performance. Detailed Objective: To execute mixed operational sheets, interpret simple pictographs, draw shapes, solve sequence tracks, and prove total final UKG math readiness.\n[4] Flawlessly completes all comprehensive evaluation segments independently, showcasing absolute subject mastery.\n[3] Completes final assessment sections systematically, tracking instructional layouts with minor layout mistakes.\n[2] Completes partial assessment pages; tracking accuracy drops under mixed topic environments without teacher prompts.\n[1] Fails to navigate diagnostic math pages, showing very low concept retention."
           },
           {
             "code": "UKG-MTH-T4-1",
@@ -18826,6 +18826,36 @@ window.CAS_CRITERIA = {
     id: "pf_feedback",
     label: "Responsiveness to Corrections"
   }]
+};
+
+window.normalizeCASAssessmentMethod = function(val) {
+  const methods = window.CDC_2083_ASSESSMENT_METHODS || (window.CAS_CONFIG?.assessmentMethods?.["4-5"]) || [
+    "अवलोकन (Observation)",
+    "मौखिक कार्य (Oral Work)",
+    "लिखित कार्य (Written Work)",
+    "कुराकानी, छलफल (Conversation / Discussion)",
+    "परियोजना कार्य (Project Work)",
+    "प्रयोगात्मक कार्य (Practical Work)",
+    "कार्यसम्पादन तथा प्रदर्शन (Performance / Demonstration)",
+    "सहपाठी मूल्याङ्कन (Peer Assessment)",
+    "स्व मूल्याङ्कन (Self Assessment)",
+    "अभिभावक प्रतिक्रिया (Parent Feedback)"
+  ];
+  const raw = String(val || "").trim();
+  if (!raw) return methods[0];
+  if (methods.includes(raw)) return raw;
+  const low = raw.toLowerCase();
+  if (/observ|अवलोकन/.test(low)) return methods[0];
+  if (/oral|मौखिक|प्रश्नोत्तर/.test(low)) return methods[1];
+  if (/written|लिखित|कक्षा\s*कार्य|गृहकार्य|worksheet/.test(low)) return methods[2];
+  if (/convers|discuss|कुराकानी|छलफल/.test(low)) return methods[3];
+  if (/project|परियोजना/.test(low)) return methods[4];
+  if (/practical|प्रयोगात्मक/.test(low)) return methods[5];
+  if (/perform|demonstrat|कार्यसम्पादन|प्रदर्शन/.test(low)) return methods[6];
+  if (/peer|सहपाठी/.test(low)) return methods[7];
+  if (/self|स्व\s*मूल्याङ्कन/.test(low)) return methods[8];
+  if (/parent|अभिभावक/.test(low)) return methods[9];
+  return raw;
 };
 
 window.getCASIndicatorRubric = function(code) {
